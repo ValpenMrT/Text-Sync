@@ -199,7 +199,9 @@ Ja. Välj "Spår N … + Whisper-kontroll" i listan **Referens**. Whisper lyssna
 - Rader som inget talar för att flytta lämnas som de är. Alla fel går därför inte att hitta.
 
 **Filmen har ingen engelsk text, men jag har en engelsk SRT som inte går i takt. Kan den användas?**
-Ja. Klicka **Lägg till undertext på filmens originalspråk (SRT)…** under filnamnet i ruta 1, eller dra in filmen och båda SRT-filerna samtidigt. Den svenska texten hamnar i ruta 2 och den engelska blir originaltext. Den engelska synkas först mot filmens ljud och kontrolleras ord för ord med Whisper. Sedan synkas den svenska mot den. Den synkade engelska texten kan du spara med **Spara synkad originaltext…**. SRT-filen måste vara på samma språk som filmens ljud.
+Ja. Klicka **Lägg till undertext på filmens originalspråk…** under filnamnet i ruta 1, eller dra in filmen och båda SRT-filerna samtidigt. Den svenska texten hamnar i ruta 2 och den engelska blir originaltext. Den engelska synkas först mot filmens ljud och kontrolleras ord för ord med Whisper. Sedan synkas den svenska mot den. Den synkade engelska texten kan du spara med **Spara synkad originaltext…**. SRT-filen måste vara på samma språk som filmens ljud.
+- **När hjälper det?** Mest när filmen inte har någon egen text. Då finns annars bara ljudet att synka mot, och det är mindre säkert. Programmet visar ett tips i ruta 1 när du öppnar en sådan film, och i resultatet om synken blev osäker. I Hel säsong står tipset på avsnittet: öppna det i huvudfönstret och lägg till texten där.
+- **När behövs det inte?** När filmen redan har en text i takt, som vanlig text eller som bilder från Blu-ray eller dvd.
 
 **Filmen har flera ljudspår (till exempel dubbning eller kommentarspår).**
 Då visas listan **Ljudspår** under filnamnet i ruta 1 när du synkar mot ljudet eller använder Whisper-kontroll. Engelska väljs först, annars filmens standardspår, men aldrig ett kommentarspår eller syntolkning om det finns något annat. Välj spåret där skådespelarna pratar filmens originalspråk.

@@ -2,6 +2,18 @@
 
 Nyast först.
 
+## 2026-12-27 – 2.4.41: Tips när en separat text på filmens språk hjälper
+- **Område:** huvudfönstret (ruta 1 och resultatet), Hel säsong, Hjälp, vanliga frågor
+- **Önskemål (ägaren):** ge tips i programmet när en extern engelsk text, även en som inte är i synk, kan hjälpa.
+- **Beslut:**
+  - **Tipset visas bara när det gör nytta:** när filmen saknar egen text, eller bara har tvingad text (`MainForm.OrigHelps`). Har filmen vanlig text eller bildtext visas inget tips.
+  - **Tre ställen:** i ruta 1 när filmen öppnas, i resultatet när beskedet inte är Bra, och på avsnittet i Hel säsong när det inte blev Bra. Hel säsong kan inte ta emot en sådan text, så tipset visar vägen via huvudfönstret.
+  - **Det står "på filmens språk (t.ex. engelska)"**, för Whisper jämför texten med det som sägs. En engelsk text till en fransk film hjälper inte.
+  - Länken i ruta 1 har fått en förklaring som också säger att Whisper kan behöva hämtas.
+- **Rättat på vägen:** när texterna ovanför listan blev en rad högre klämdes tidslinjen ihop till halva höjden. Nu får den tillbaka sin höjd, även den man själv har dragit till.
+- **Provat i fönstret** med en film utan text (tips i ruta 1, i resultatet och i Hel säsong) och en film med bildtext (inget tips). Ej provat: att dra i avdelaren och sedan synka.
+- **Test:** 351 av 351 kontroller (2 nya).
+
 ## 2026-12-27 – 2.4.40: Whisper lyssnar en gång till där inget hördes, och bildtextens tider hjälper till
 - **Område:** synk (huvudfönstret, separat SRT på originalspråket och Hel säsong), Inställningar
 - **Önskemål (ägaren):** prova en större Whisper-modell där inget hördes, använda tiderna ur PGS-texten när Whisper inget hör, anpassa modellen efter hårdvaran och visa rekommenderade systemkrav.
@@ -28,7 +40,7 @@ Nyast först.
 - **Fel i bildtexten:** med rätt text och bildtext som är fel just där inget hördes flyttades inga rätta rader i 124 försök (22 utan kravet på talet). Felfria texter ändras inte på någon rad.
 - **Hastighet** (180 s ljud, RTX A2000 och i7-12800H): turbo på grafikkortet 33 gånger filmens fart, small på processorn 9–17 gånger, turbo på processorn 4 gånger med 4 trådar och 9 gånger med 16.
 - **Granskat** av en oberoende granskare: inga blockerande fel. Rättat efter granskningen: fel i bildtexten i ohörda scener, fel modell när grafikkortet är upptaget, lång väntan före felbeskedet vid fel språk, Avbryt i sista steget, halva filer i cachen och varningen för långsam processor.
-- **Provat i fönstret** (Hel säsong, två stycken på 35 minuter med inlagda fel): 32 av 32 fel rättades i S04E01 och 20 av 25 i 17 Again, 6 av dem med hjälp av bildtexten. Ej provat i fönstret: separat SRT på originalspråket, och Whisper på processorn.
+- **Provat i fönstret** (Hel säsong, två stycken på 35 minuter med inlagda fel): 32 av 32 fel rättades i S04E01 och 20 av 25 i 17 Again, 6 av dem med hjälp av bildtexten. Separat SRT på originalspråket provades i fönstret efter släppet (17 Again, 35 minuter, engelsk SRT 3 s fel plus 25 rader med extra fel): 18 av 25 rättades, 4 av dem med hjälp av bildtexten, inga rätta rader skadades och alla 438 svenska rader hamnade inom 0,3 s. Ej provat: Whisper på processorn i fönstret.
 - **Begränsningar:** ingen av ägarens filmer har både ett textspår och bildtext, så det är provat med text som lästs ur bilderna. Säger bildtexten och texten emot varandra i en scen där varken ord eller tal ger besked ändras inget.
 - **Test:** 349 av 349 kontroller (7 nya).
 

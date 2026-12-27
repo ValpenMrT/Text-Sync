@@ -333,6 +333,8 @@ namespace TextSync
                 summaryLabel.Text = "Texten verkar inte passa referensen. Kontrollera att du har valt rätt filer.";
                 more = "Texten kan höra till ett annat avsnitt eller en annan version av filmen.";
             }
+            // ljudet eller en nästan tom text var referens och beskedet är osäkert: säg vad som kan göra synken säkrare
+            if (!createdText && v != Verdict.Good && origHelps && !(trackCombo.SelectedItem is OrigSrtOption)) summaryLabel.Text += "\n" + OrigTipResult;
             summaryLabel.ForeColor = Theme.Fg;
             weakLinks = v != Verdict.Good && weakStops.Count > 0 && !sparse && !createdText;
             prevWeakLink.Visible = nextWeakLink.Visible = weakLinks;

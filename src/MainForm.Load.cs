@@ -23,6 +23,16 @@ namespace TextSync
         const string TargetHint = "Klicka här eller dra in undertexten (" + Srt.FormatList + ").";
         const string NoCues = "Hittade inga repliker – är det en undertext (" + Srt.FormatList + ")?";
         const string OrigLinkText = "Lägg till undertext på filmens originalspråk…";
+        // Tips när filmen saknar egen text att synka mot: en separat undertext på filmens språk är då en säkrare referens än bara ljudet.
+        internal const string OrigTipLoad = "Tips: har du en undertext på filmens språk (t.ex. engelska) blir synken säkrare. Den behöver inte gå i takt. Lägg till den nedan.";
+        internal const string OrigTipResult = "Tips: har du en undertext på filmens språk (t.ex. engelska) kan du lägga till den i ruta 1 och synka igen. Den behöver inte gå i takt.";
+        bool origHelps;   // filmen i ruta 1 har ljud men ingen egen text att synka mot
+
+        // Sant när filmen inte har någon vanlig text, varken som text eller som bilder. Tvingad text (bara skyltar och främmande språk) räcker inte.
+        public static bool OrigHelps(IEnumerable<MkvTrack> tracks)
+        {
+            return !tracks.Any(t => t.IsSubtitle && (t.IsText || t.IsImage) && !t.Forced);
+        }
 
         // Besked i ruta 2 när filen inte är en SRT: det som sparas är en SRT, och då följer inte allt med. Tomt för SRT.
         internal static string OtherFormatNote(string path)
@@ -59,7 +69,7 @@ namespace TextSync
             mkvPath = null; refSrtCues = null; refSup = null;
             trackCombo.Items.Clear(); trackCombo.Visible = trackLabel.Visible = false;
             audioFilling = true; audioCombo.Items.Clear(); audioFilling = false; audioLabel.Visible = audioCombo.Visible = false; refAudioIndex = 0;
-            origLink.Visible = createLink.Visible = false; origLink.Text = OrigLinkText; refInfoDefault = "";
+            origLink.Visible = createLink.Visible = false; origLink.Text = OrigLinkText; refInfoDefault = ""; origHelps = false;
             ClearResult();
             if (path.Length == 0) { refInfo.Text = ""; return; }
             if (!File.Exists(path)) { refInfo.Text = "Filen finns inte."; refInfo.ForeColor = ErrColor; UpdateButtons(); return; }
@@ -148,6 +158,8 @@ namespace TextSync
                         trackCombo.SelectedIndex = PickTextTrack(text);
                         refInfo.Text = text.Count + " textspår hittades – eller välj synk mot ljudet i listan";
                     }
+                    origHelps = origLink.Visible && OrigHelps(subs);
+                    if (origHelps) refInfo.Text += "\n" + OrigTipLoad;
                     refInfoDefault = refInfo.Text;
                 }
             }

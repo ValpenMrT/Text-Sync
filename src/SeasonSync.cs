@@ -48,6 +48,7 @@ namespace TextSync
         public MkvTrack Track;        // null = ljudet
         public AudioMode Mode;
         public int AudioIndex;
+        public bool NoText = true;    // filmen har ingen egen text att synka mot (bara MKV-filer undersöks)
         public bool Audio { get { return Track == null; } }
     }
 
@@ -64,6 +65,7 @@ namespace TextSync
             {
                 List<MkvTrack> tracks;
                 using (var f = new MkvFile(film)) tracks = f.Tracks;   // stängs direkt så att filmen inte låses
+                c.NoText = MainForm.OrigHelps(tracks);
                 var text = tracks.Where(t => t.IsSubtitle && t.IsText).ToList();
                 if (auto && text.Count > 0)
                 {
@@ -84,6 +86,9 @@ namespace TextSync
             if (streams.Count > 0) c.AudioIndex = Audio.PickAudio(streams);
             return c;
         }
+
+        // Hel säsong har ingen egen plats för en sådan undertext, så tipset visar vägen via huvudfönstret
+        const string OrigTip = "Tips: har du en undertext till avsnittet på filmens språk (t.ex. engelska), öppna avsnittet i huvudfönstret och lägg till den i ruta 1. Den behöver inte gå i takt med filmen.";
 
         // Synkar ett avsnitt och sparar resultatet via SeasonUndo (så att det går att återställa).
         // Ett osäkert resultat sparas inte. Fel kastas som undantag och visas av den som anropar.
@@ -108,6 +113,7 @@ namespace TextSync
             }
 
             List<Cue> refc = null;
+            bool origHelps = false;   // filmen saknar egen text att synka mot
             bool refIsText = true, truncated = false, hasText = true;   // hasText = false: bara tiderna i bildtexten gick att läsa
             bool listened = false, checkFailed = false, split = false;   // Whisper-kontrollen av filmens text
             string how;
@@ -169,6 +175,7 @@ namespace TextSync
                     var ar = Audio.GetReference(it.RefPath, new AudioRefOption { Mode = choice.Mode, AudioIndex = choice.AudioIndex },
                         (p, s) => { ct.ThrowIfCancellationRequested(); progress(p * 80 / 100, s); }, ct);
                     refc = ar.Cues; refIsText = false;
+                    origHelps = choice.NoText || choice.Track != null;   // spåret fanns men var nästan tomt eller gick inte att läsa
                     how = "filmens ljud (" + (choice.Mode == AudioMode.Speech ? "A – taldetektering" : "A+B – med Whisper") + ")";
                     if (refc.Count < 5) throw new InvalidDataException("Det gick nästan inte att hitta något tal i filmens ljud.");
                 }
@@ -221,6 +228,7 @@ namespace TextSync
                 res.Text = "✖ Osäkert – inte sparad";
                 detail.Add("Texten verkar inte passa " + (it.RefIsVideo ? "filmen" : "referensen") + ". Den kan höra till ett annat avsnitt eller en annan version. Ingenting har sparats.");
                 detail.Add("Byt undertext och synka igen, eller öppna avsnittet i huvudfönstret för att se resultatet.");
+                if (origHelps) detail.Add(OrigTip);
             }
             else
             {
@@ -266,6 +274,7 @@ namespace TextSync
                 else if (!good)
                     detail.Add(q.Sparse ? "Referensen har för lite text för att synken ska kunna bedömas. Öppna avsnittet i huvudfönstret och kontrollera några rader."
                         : "Synken är inte helt säker. Öppna avsnittet i huvudfönstret för att se de svaga ställena." + (refIsText ? "" : " Filmens ljud A+B i listan Referens är säkrare än A."));
+                if (origHelps && res.State != EpisodeState.Good) detail.Add(OrigTip);
                 Log.Info("Säsong " + it.Title + ": sparad " + outPath + (res.Entry.Kept != null ? " (den gamla filen finns i " + res.Entry.Kept + ")" : ""));
             }
             if (wantMkv && res.Entry != null)

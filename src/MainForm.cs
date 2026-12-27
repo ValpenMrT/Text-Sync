@@ -249,6 +249,8 @@ namespace TextSync
             // separat undertext på filmens originalspråk (t.ex. engelska), som synkas mot ljudet och kontrolleras av Whisper
             origLink = new HandLink { Text = OrigLinkText, AutoSize = true, Margin = new Padding(0, 6, 0, 0), Visible = false, LinkColor = Accent };
             origLink.LinkClicked += (s, e) => BrowseOrig();
+            tips.SetToolTip(origLink, "Hjälper mest när filmen inte har någon egen text. Undertexten (t.ex. engelska) behöver inte gå i takt med filmen:\n" +
+                "programmet synkar den mot ljudet, kontrollerar den med Whisper och synkar sedan din undertext mot den.\nWhisper hämtas första gången om det inte redan finns på datorn.");
             audioLabel = new Label { Text = "Lj&udspår:", AutoSize = true, Margin = new Padding(0, 7, 6, 0), Visible = false };
             audioCombo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 3, 0, 0), Visible = false, AccessibleName = "Ljudspår för synk mot ljudet" };
             audioCombo.DropDown += WidenDropDown;
@@ -751,6 +753,11 @@ namespace TextSync
             // 1. Räcker höjden inte till både listan och tidslinjen göms tidslinjen.
             // 2. Räcker den inte ens till listan (rubrik och ungefär åtta rader) blir root högre än fönstret, och då rullar scroller.
             // Bredden följer alltid fönstret. Raden med Spara ligger utanför och syns alltid.
+            // Tidslinjens höjd (med avdelaren): när texterna ovanför växer kläms den ihop ett ögonblick, och då ska den få tillbaka höjden.
+            // Drar man i avdelaren gäller den nya höjden.
+            int tlWant = 0; bool dragging = false;
+            split.SplitterMoving += (s, e) => dragging = true;
+            split.SplitterMoved += (s, e) => { if (dragging && !fitting) tlWant = split.Height - split.SplitterDistance; dragging = false; };
             fitList = () =>
             {
                 if (fitting || IsDisposed || WindowState == FormWindowState.Minimized) return;
@@ -777,6 +784,8 @@ namespace TextSync
                             if (!hideTl) try { split.SplitterDistance = Math.Max(80, split.Height - tl); } catch { }
                         }
                     }
+                    if (!split.Panel2Collapsed && tlWant > 0 && split.Height - split.SplitterDistance < tlWant && split.Height - tlWant >= 80)
+                        try { split.SplitterDistance = split.Height - tlWant; } catch { }
                 }
                 finally { fitting = false; }
             };
@@ -792,7 +801,8 @@ namespace TextSync
             Shown += (s, e) => BeginInvoke(new Action(() =>
             {
                 RelayoutAll(root);   // höjder som sattes medan fönstret skalades (t.ex. 200 %) ska gälla innan listan får sin plats
-                try { split.SplitterDistance = Math.Max(80, split.Height - (int)(105 * k)); } catch { }
+                tlWant = (int)(105 * k);
+                try { split.SplitterDistance = Math.Max(80, split.Height - tlWant); } catch { }
                 fitList();
             }));
 
@@ -1574,7 +1584,7 @@ namespace TextSync
                 "4. Spara SRT: sparas som Filmnamn.sv.srt bredvid filmen, så hittar spelaren den. Text Sync skriver aldrig över en fil: finns den redan föreslås Filmnamn.synkad.sv.srt.\n\n" +
                 "Klicka på ▶ på en rad (eller tryck P) för att spela filmen 5 sekunder före och efter raden, med texten ovanpå. Esc stänger filmfönstret.\n\n" +
                 "Har filmen ingen engelsk text men du har en engelsk SRT som inte går i takt: klicka \"Lägg till undertext på filmens originalspråk\" " +
-                "(eller dra in filmen och båda SRT-filerna). Den engelska synkas då mot filmens ljud och kontrolleras med Whisper, och sedan synkas den svenska mot den.\n\n" +
+                "(eller dra in filmen och båda SRT-filerna). Den engelska synkas då mot filmens ljud och kontrolleras med Whisper, och sedan synkas den svenska mot den. Det är oftast säkrare än att synka mot bara ljudet.\n\n" +
                 "Inställningar (knappen längst upp till höger): \"Ta bort text för hörselskadade\" tar bort [MUSIK], (skrattar) och talarnamn som JOHN: ur texten. Resultatet säger hur många rader som togs bort. " +
                 "Där väljer du också ljust eller mörkt utseende. \"Jämför också vad raderna betyder\" parar ihop raderna med referenstexten efter betydelse och flyttar rader som ligger fel. Det är nytt, så kontrollera resultatet: flyttade rader är märkta ⇄, rutan Betydelse i resultatet säger om det blev bättre, och länken ovanför listan växlar mellan den vanliga synken och synken med jämförelsen. Det du ser är det som sparas. Har referensen delat replikerna på raderna på ett annat sätt föreslår programmet samma indelning (blå rader märkta \"Flytta?\").\n\n" +
                 "Kodade tecken som &amp; i texten görs alltid om till riktiga tecken (&), och trasig formatering som <i> utan avslut lagas. Sådana rader är märkta ✎ i listan: håll muspekaren över raden för att se vad som stod i filen. " +

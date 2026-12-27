@@ -451,6 +451,11 @@ namespace TextSync
                 var fa = Markup.FixAll(Srt.Load(pa));
                 Check("ASS-fil i Windows-1252 läses in med å, ä och ö", fa.Count == 4 && fa[0].Text == "<i>Hej</i> där\nRad två" && fa[1].Text.Contains("Andra"));
                 string rf2, tf2, note2;
+                Func<string, bool, MkvTrack> spar = (codec, forced) => new MkvTrack { Type = 17, Codec = codec, Forced = forced };
+                Check("Tips om separat originaltext: film utan text eller med bara tvingad text",
+                    MainForm.OrigHelps(new MkvTrack[0]) && MainForm.OrigHelps(new[] { spar("S_TEXT/UTF8", true), spar("S_HDMV/PGS", true) }));
+                Check("Inget tips om separat originaltext när filmen har egen text eller bildtext",
+                    !MainForm.OrigHelps(new[] { spar("S_TEXT/UTF8", false) }) && !MainForm.OrigHelps(new[] { spar("S_HDMV/PGS", false), spar("S_TEXT/UTF8", true) }));
                 MainForm.PlanRoute(new[] { @"C:\a\Film.mkv", @"C:\a\Film.sv.ass" }, "sv", out rf2, out tf2, out note2);
                 bool f1 = rf2 == @"C:\a\Film.mkv" && tf2 == @"C:\a\Film.sv.ass" && note2 == null;
                 MainForm.PlanRoute(new[] { @"C:\a\Film.en.vtt", @"C:\a\Film.sv.ssa" }, "sv", out rf2, out tf2, out note2);
