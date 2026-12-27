@@ -2013,6 +2013,28 @@ namespace TextSync
                 int r5 = right(5), r8 = right(8), r30 = right(30), r62 = right(62), r90 = right(90);
                 Console.WriteLine("Whisper-kontroll, rätta rader av 120 när 5, 8, 30, 62 och 90 rader var 3 s fel: " + r5 + ", " + r8 + ", " + r30 + ", " + r62 + ", " + r90);
                 Check("Whisper-kontroll: både korta fel (5 rader, 25 s) och långa (90 av 120 rader) rättas", r5 >= 118 && r8 >= 118 && r30 >= 118 && r62 >= 118 && r90 >= 118);
+                // Riktigt korta fel. Raderna har två ord eller ett, och talet i ljudet ligger där orden hörs
+                var talk = line.Select(c => new Iv(c.Start, c.End)).ToList();
+                Func<Func<int, double>, Func<int, string>, List<Cue>, List<double>> fixedAt = (d, txt, h) => { var c = TextCheck.Check(line.Select((l, i) => new Cue(l.Start + d(i), l.End + d(i), txt(i) ?? l.Text)).ToList(), h, talk).Corrected; return c.Select((q, i) => q.Start - line[i].Start).ToList(); };
+                foreach (int wrong in new[] { 2, 3 })
+                {
+                    var e = fixedAt(i => i >= 30 && i < 30 + wrong ? 3000 : 0, i => null, heard);
+                    Check("Whisper-kontroll: ett fel på bara " + wrong + " rader rättas", e.All(v => Math.Abs(v) < 150));
+                }
+                var short1 = fixedAt(i => i >= 30 && i < 34 ? -2500 : 0, i => i >= 28 && i < 36 ? "alfa" + i : null, heard);
+                Check("Whisper-kontroll: rader med ett enda ord rättas också", short1.All(v => Math.Abs(v) < 150));
+                // åt olika håll: den ena rättningen får inte dra med sig den andras rader. Raderna vid gränsen kan krocka, så en rad får bli kvar
+                var pair = fixedAt(i => i >= 30 && i < 45 ? 2500 : i >= 45 && i < 60 ? -2000 : 0, i => null, heard);
+                Check("Whisper-kontroll: två olika fel direkt efter varandra rättas var för sig", pair.Count(v => Math.Abs(v) >= 150) <= 1 && pair.All(v => Math.Abs(v) <= 2500));
+                // en scen där Whisper inget hör, mitt i ett långt fel: raderna där följer med. Samma tystnad i en text som går i takt rörs inte
+                var deaf = heard.Where(c => c.Start < 60 * 5000 || c.Start >= 72 * 5000).ToList();
+                var hole = fixedAt(i => i >= 20 && i < 110 ? 3000 : 0, i => null, deaf); var calm = fixedAt(i => 0, i => null, deaf);
+                Check("Whisper-kontroll: en scen utan hörda ord mitt i ett långt fel rättas med resten", hole.All(v => Math.Abs(v) < 150) && calm.All(v => v == 0));
+                // går talet inte att läsa används en text som går i takt ändå, men en rättning görs aldrig utan talet
+                var noFilm = Path.Combine(Path.GetTempPath(), "TextSync-finns-inte.mkv"); bool threw = false;
+                var okRes = TextCheck.CheckFilm(line, heard, noFilm, 0, (pc, st) => { }, System.Threading.CancellationToken.None);
+                try { TextCheck.CheckFilm(late(8), heard, noFilm, 0, (pc, st) => { }, System.Threading.CancellationToken.None); } catch (Exception) { threw = true; }
+                Check("Whisper-kontroll: går talet inte att läsa klarar sig en rätt text, och ingen rättning görs", okRes.Regions.Count == 0 && okRes.Anchored > 100 && threw);
                 // en enda rad som är fel är för lite för att lita på: den lämnas
                 Check("Whisper-kontroll: en ensam avvikande rad ger ingen rättning", TextCheck.Check(late(1), heard).Regions.Count == 0);
                 var mess = line.Select((c, i) => { double d = (i * 7919 % 23 - 11) * 1700; return new Cue(c.Start + d, c.End + d, c.Text); }).ToList();

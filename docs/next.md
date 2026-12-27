@@ -77,7 +77,8 @@ Det som inte är gjort:
 - **Övriga idéer från samma samtal:** mäta på fler filmer, rätta den fasta avvikelsen på cirka 0,24 s mot ljud, Silero-taldetektering i Ljud A, flera referenser som röstar, scenklipp med ffmpeg, exakt ordtid mot ljudet (wav2vec2).
 
 ## Kvar efter rättningen av gränser och Whisper-kontrollen 2.4.22 (2026-11-14)
-- **Whisper-kontroll av riktigt korta fel** (under en halv minut): ungefär hälften rättas (2.4.38). Där finns ofta bara två eller tre rader som går att jämföra. Vore det värt mer skulle rader med ett enda ord ("Hey!") behöva jämföras med talet i ljudet.
+- **Whisper-kontrollen når inte 100 %** (2.4.39). Ungefär 70 % av raderna som missas i korta fel har inget ord som Whisper hört. Resten är till största delen fel där bara en eller två rader hördes. Vägar vidare: en större Whisper-modell bara för stycken där inget hördes, eller exakt ordtid mot ljudet (wav2vec2). Att flytta rader bara för att de krockar med grannen provades: 2–3 procentenheter fler rättade, men lika många rätta rader skadades.
+- **Whisper-kontrollen när delarna ligger mer än en minut fel, eller vid fel bildfrekvens:** några redan felaktiga rader kan flyttas till ett annat felaktigt ställe. Separata SRT-filer synkas grovt först, så det gäller bara filmens egen text.
 - **Whispers ordtider är opålitliga runt pauser.** Ord klistras ihop över tystnader, och sista ordet före en tystnad kan vara i 20 s. En gräns på 1 s per ord i `TextCheck.Phrases` provades och förkastades (se beslutsloggen). Ankarna i `TextCheck.Check` kunde i stället hoppa över ord som ligger intill en lång paus.
 - **Ett kort klipp på 40 s mot ljud hittas inte** (10 rader 2,8 s fel i S04E01 med ett klipp lagt med flit, oförändrat sedan förut).
 - **Mätt på bara två avsnitt** (Blacklist S01E05 och S04E01).

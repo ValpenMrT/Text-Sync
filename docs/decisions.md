@@ -2,6 +2,36 @@
 
 Nyast först.
 
+## 2026-12-27 – 2.4.39: Whisper-kontrollen rättar också fel under 30 sekunder
+- **Område:** synk (huvudfönstret, separat SRT på originalspråket och Hel säsong)
+- **Önskemål (ägaren):** även fel under 30 sekunder ska rättas, så noga det går. Målet är 100 %.
+- **Beslut:**
+  - **Varje rad väger ihop allt som talar för eller emot en flytt** (`TextCheck.Solve`): var Whisper hörde radens ord, också för rader med ett enda ord, hur raden passar talet i ljudet, och hur den hamnar bland grannarna. Rader som talar för samma förskjutning bildar en rättning. Nivåerna från 2.4.38 används bara för att avgöra om texten går att kontrollera.
+  - **Ord nära ett utdraget ord väger mindre.** Där ligger Whispers tider oftare fel (3–15 % mot 0–3 %).
+  - **En rättning kräver minst två rader och minst en hörd rad.** Rader utan belägg i änden flyttas inte på en gissning.
+  - **Talet läses alltid**, inte bara när orden räcker till en rättning. Annars rättas 4–9 procentenheter färre rader i korta fel. Går det inte att läsa används en text som orden inte vill ändra ändå, men ingen rättning görs utan talet.
+  - **Scener utan hörda ord mitt i ett långt fel** följer med när rättningarna på båda sidor är lika stora och minst fyra gånger så långa som luckan. Annars blev 60 rader kvar i Underworld.
+  - **Två fel intill varandra åt olika håll:** en rättning får inte dra med sig rader som har belägg för den andra.
+- **Mätt på fem filmer** (Blacklist S01E05 och S04E01, 17 Again, Underworld: Blood Wars, 13 Hours) med fel på 1,5–8 s på slumpade ställen, två slumpfrön, 5 219 fel. S01E05 och 13 Hours användes inte när metoden togs fram, men resultatet på dem är med i valet av de två sista reglerna. Andel rättade rader, och rätta rader som skadades:
+
+  | Felets längd | 2.4.38 | 2.4.39 | Skadade 2.4.38 | Skadade 2.4.39 |
+  |---|---|---|---|---|
+  | 5 s | 9 % | 63 % | 20 | 8 |
+  | 10 s | 36 % | 73 % | 172 | 19 |
+  | 15 s | 51 % | 78 % | 229 | 25 |
+  | 20 s | 59 % | 81 % | 294 | 15 |
+  | 30 s | 68 % | 85 % | 325 | 40 |
+  | 60 s | 81 % | 90 % | 559 | 37 |
+  | 5 min | 93 % | 96 % | 638 | 36 |
+
+- **Texter utan fel:** ingen rad ändras i någon av de fem. I 13 försämrade varianter av dem (rader eller ord borttagna, tider rubbade) ändrades 11 rader en gång i 13 Hours med ±0,6 s rubbade tider, 12 rader en gång i S01E05 när talet inte användes, och 6 rader en gång i 17 Again när 70 % av raderna var borta. Den sista kom i en större mätning innan de två sista reglerna.
+- **Varför inte 100 %:** 908 missade rader i korta fel gicks igenom. 70 % saknar ord som Whisper hört, 10 % har bara ord intill ett utdraget ord, 10 % är tvetydiga eller ensamma, och resten är svaga belägg eller fel förskjutning. Att gissa skulle skada rätta rader.
+- **Provat och förkastat:** rättningar som bara bygger på att rader krockar (lika många skadade som rättade), en andra genomgång av den rättade texten (ingen skillnad), och hårdare delning mellan två fel intill varandra (upp till 116 färre rättade rader när hela filmen är förskjuten).
+- **Granskat** av en oberoende granskare. Den hittade att fel intill varandra blockerade varandra och att en film där talet inte gick att läsa stoppade kontrollen. Båda är rättade.
+- **Provat i fönstret** (Hel säsong, fyra exemplar av S04E01): 20 s fel med 2 s (8 rader) rättades helt, och de 6 svenska rader som blev fel utan kontrollen blev rätt. 5 s fel (2 rader, inget ord hört) och 10 s fel (4 rader, två hörda) hittades inte, men de svenska raderna blev rätt ändå. Avsnittet med rätt text ändrades inte. Fyra avsnitt tog knappt fem minuter med NVIDIA RTX A2000.
+- **Begränsningar:** ligger delar mer än en minut fel, eller är bildfrekvensen fel, kan redan felaktiga rader flyttas till ett annat felaktigt ställe. Skillnader under 1 s rättas inte.
+- **Test:** 342 av 342 kontroller (6 nya).
+
 ## 2026-12-27 – 2.4.38: Whisper-kontrollen rättar kortare fel
 - **Område:** synk (huvudfönstret, separat SRT på originalspråket och Hel säsong)
 - **Önskemål (ägaren):** kontrollen ska även rätta kortare fel.
