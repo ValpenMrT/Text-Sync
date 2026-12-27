@@ -111,6 +111,35 @@ namespace TextSync
             return res;
         }
 
+        // Rättar raderna (nummer i src). ai = Claude avgör skiftläget, och de egna reglerna används för rader där svaret saknas eller ändrar
+        // något annat än stora och små bokstäver. reference = undertext som namnen hämtas ur, eller null.
+        // note = hur det gick med Claude ("" = inte använd), problem = Claude gick inte att använda för alla rader.
+        public static List<Cue> FixRows(IList<Cue> src, List<int> rows, IList<Cue> reference, bool ai, Action<int, string> progress, System.Threading.CancellationToken ct,
+            out int changed, out int byClaude, out string note, out bool problem)
+        {
+            byClaude = 0; note = ""; problem = false;
+            var names = Names(reference, src);
+            var res = Fix(src, rows, names, out changed);
+            if (!ai || rows.Count == 0) return res;
+            progress(0, "Kontrollerar Claude Code…");
+            var st = ClaudeCode.Check(ct);
+            if (!st.Ready) { note = "Claude användes inte: " + st.Text + " Se Inställningar."; problem = true; return res; }
+            string error;
+            var known = new HashSet<string>(Names(null, src).Values);
+            var ans = ClaudeCode.FixCase(rows.Select(i => src[i].Text).ToList(), names.Values.Where(n => !known.Contains(n)).Distinct(), progress, ct, out error);
+            for (int k = 0; k < rows.Count; k++)
+            {
+                if (ans[k] == null || (IsCaps(ans[k]) && !IsCaps(res[rows[k]].Text))) continue;
+                var c = src[rows[k]].Clone(); c.Text = ans[k]; res[rows[k]] = c; byClaude++;
+            }
+            int own = rows.Count - byClaude;
+            problem = error != null;
+            note = problem ? "Claude kunde inte göra " + (byClaude > 0 ? "resten" : "det") + " (" + error.TrimEnd('.') + "), så " + own + " rader är rättade med de egna reglerna."
+                : "Rättat med Claude" + (own > 0 ? ", utom " + own + " rader som är rättade med de egna reglerna." : ".");
+            changed = rows.Count(i => res[i].Text != src[i].Text);
+            return res;
+        }
+
         // Rättar raderna i idx (null = alla) som bara har stora bokstäver. Övriga rader lämnas som de är. changed = antal ändrade rader.
         public static List<Cue> Fix(IList<Cue> cues, ICollection<int> idx, Dictionary<string, string> names, out int changed)
         {

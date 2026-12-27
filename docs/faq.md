@@ -30,7 +30,7 @@ Efteråt står ett besked på varje rad:
 - **✖ Osäkert – inte sparad:** texten verkar inte passa filmen, så ingenting sparades för det avsnittet. Byt undertext och klicka **Synka resten**. Vill du att osäkra avsnitt sparas ändå kryssar du i **Spara även osäkra avsnitt** ovanför listan. Då står det **✖ Osäkert – sparad ändå** på raden, och **Återställ avsnittet** tar bort filen igen.
 - **✖ Misslyckades:** något gick fel, till exempel att filen inte gick att läsa. Ingenting sparades för det avsnittet.
 
-Som referens används filmens engelska textspår, eller bildtexten (PGS) om filmen inte har någon vanlig text. Har filmen ingen text alls används filmens ljud. Programmet frågar då före kön hur du vill göra: **ljud A+B** (säkrast, med taligenkänningen Whisper) eller **ljud A** (snabbt). Saknas verktygen för A+B erbjuder programmet att ladda ner dem, och visar hur stort det är innan något hämtas. Finns Whisper redan och ett NVIDIA-grafikkort är valt används A+B utan fråga. Du kan också välja ljudet för alla avsnitt i listan **Referens** i fönstret.
+Som referens används filmens engelska textspår, eller bildtexten (från Blu-ray eller dvd) om filmen inte har någon vanlig text. Välj **Automatiskt – men bara tiderna i bildbaserad text** i listan Referens om texten i bilderna inte ska läsas. Har filmen ingen text alls används filmens ljud. Programmet frågar då före kön hur du vill göra: **ljud A+B** (säkrast, med taligenkänningen Whisper) eller **ljud A** (snabbt). Saknas verktygen för A+B erbjuder programmet att ladda ner dem, och visar hur stort det är innan något hämtas. Finns Whisper redan och ett NVIDIA-grafikkort är valt används A+B utan fråga. Du kan också välja ljudet för alla avsnitt i listan **Referens** i fönstret.
 
 **Kan undertexten läggas in i själva filmen för en hel säsong?**
 Ja, på två sätt. Båda ger en kopia av filmen med undertexten inlagd, `Filmnamn (Text Sync).mkv`, bredvid originalet. SRT-filen sparas alltid också.
@@ -240,13 +240,15 @@ Klicka **Nyheter** längst ner till höger, bredvid Hjälp. Fönstret visar vad 
 - Texten hämtas från GitHub, så internet behövs. Går det inte säger programmet det.
 - Finns en ny version står det också kort vad som är nytt i raden under rutorna för filerna, med länken **Vad är nytt?**.
 
-**Min film har bara bildbaserade undertexter (PGS, från Blu-ray).**
-Dra in filmen som vanligt. Programmet väljer det engelska bildspåret som referens, och läser texten ur bilderna när du klickar **Synka**. Det tar ungefär en minut första gången för en stor film, sedan är texten sparad. Du kan också dra in en `.sup`-fil.
+**Min film har bara bildbaserade undertexter (PGS från Blu-ray, eller VobSub från dvd).**
+Dra in filmen som vanligt. Programmet väljer det engelska bildspåret som referens, och läser texten ur bilderna när du klickar **Synka**. Det tar ungefär en minut första gången för en stor film, sedan är texten sparad. Du kan också dra in en `.sup`-fil (Blu-ray) eller ett filpar `.idx` + `.sub` (dvd). Dvd-filerna ska ha samma namn och ligga i samma mapp. Har de flera språk väljs språket i listan **Referens**.
+- I listan **Referens** väljer du hur bildtexten används: spåret självt (tider och text), **bara tiderna** (ingen textigenkänning), eller spåret med **+ Whisper-kontroll** där programmet också lyssnar på talet och rättar de delar som inte går i takt. Whisper-kontroll finns bara när texten ligger inne i filmen.
 - Tiderna i spåret är exakta, så synken blir lika säker som mot en vanlig text.
-- Texten läses med textigenkänningen som finns i Windows 10 och 11. Ingenting laddas ner och ingenting lämnar datorn. Enstaka ord kan bli fel lästa, men det påverkar inte synken.
+- Texten läses med textigenkänningen som finns i Windows 10 och 11. Ingenting laddas ner och ingenting lämnar datorn. Enstaka ord kan bli fel lästa, men det påverkar inte synken. Bilderna på en dvd är mindre och suddigare än på Blu-ray, så där blir fler ord fel, särskilt i kursiv text.
 - Saknar Windows textigenkänning för språket säger programmet det i ruta 1. Lägg till språket i Windows: **Inställningar → Tid och språk → Språk och region → Lägg till ett språk**, och ta med **Optisk teckenläsning** om det alternativet visas. Synken fungerar ändå, med bara tiderna. Då görs inga förslag om radindelning och ingen betydelsejämförelse.
 - **Spara bildtexten som SRT…** sparar den lästa texten som en egen fil.
-- VobSub (från dvd) går inte att läsa. Använd filmens ljud eller en engelsk SRT som referens.
+- Dras bildtextfilen in tillsammans med filmen används filmen som referens, och programmet säger det. Dra in bildtexten utan filmen om den ska vara referens.
+- Själva dvd-skivan (VOB-filer) går inte att läsa direkt. Gör en MKV av den först, till exempel med MakeMKV.
 
 **Hela undertexten är skriven med STORA BOKSTÄVER. Kan den rättas?**
 Ja. Länken **Texten har bara stora bokstäver. Rätta…** visas i ruta 2. Programmet gör om till små bokstäver, med stor bokstav först i meningen och i namn, städer och förkortningar som FBI.
@@ -254,7 +256,7 @@ Ja. Länken **Texten har bara stora bokstäver. Rätta…** visas i ruta 2. Prog
 - Rättar du före synken tar **Ångra** tillbaka texten, och du kan spara direkt med **Spara texten utan synk…**.
 - Är bara några rader skrivna så: markera dem, högerklicka och välj **Rätta stora bokstäver**.
 - Ovanliga namn som inte finns i referensen kan få liten bokstav, och namn som också är vanliga ord (Mark, Matt) kan bli fel. Titta igenom texten.
-- I **Hel säsong** rättas stora bokstäver inte. Öppna avsnittet i huvudfönstret.
+- I **Hel säsong** kryssar du i **Rätta stora bokstäver** ovanför listan. Bara undertexter som är skrivna så ändras, och namnen hämtas ur filmens text. Används filmens ljud eller bara tiderna finns ingen text att hämta namn ur, och då kan ovanliga namn få liten bokstav.
 
 **Kan Claude hjälpa till?**
 Ja, om du vill. Allt i programmet fungerar utan. Har du ett Claude-konto med prenumeration kan Claude göra två saker noggrannare: rätta texter med bara stora bokstäver, och rätta läsfel i bildtext. Slå på det under **Hjälp av Claude** i Inställningar. Båda är avstängda från början.

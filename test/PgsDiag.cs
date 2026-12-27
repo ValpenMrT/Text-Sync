@@ -1,4 +1,4 @@
-// Läser ett PGS-spår i en riktig film och skriver ut raderna: PgsDiag <film.mkv eller .sup> [spårnr] [ut.srt]
+// Läser ett bildspår (PGS eller VobSub) i en riktig film och skriver ut raderna: PgsDiag <film.mkv, .sup eller .idx> [spårnr] [ut.srt]
 using System;
 using System.IO;
 using System.Linq;
@@ -13,11 +13,12 @@ namespace TextSync
         {
             Console.OutputEncoding = Encoding.UTF8;
             MkvTrack t = null;
-            if (!Pgs.IsSup(a[0]))
+            if (VobSub.IsIdx(a[0])) t = VobSub.Tracks(a[0])[0];
+            else if (!Pgs.IsSup(a[0]))
                 using (var f = new MkvFile(a[0]))
                 {
-                    foreach (var x in f.Tracks.Where(x => x.IsPgs)) Console.WriteLine(x);
-                    t = a.Length > 1 ? f.Tracks.First(x => x.Number == ulong.Parse(a[1])) : f.Tracks.First(x => x.IsPgs);
+                    foreach (var x in f.Tracks.Where(x => x.IsImage)) Console.WriteLine(x);
+                    t = a.Length > 1 ? f.Tracks.First(x => x.Number == ulong.Parse(a[1])) : f.Tracks.First(x => x.IsImage);
                 }
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var r = Ocr.Read(a[0], t, (p, s) => { }, CancellationToken.None);

@@ -75,7 +75,7 @@ namespace TextSync
         Label gpuLabel; ComboBox gpuCombo; List<int> gpuDevices; bool gpuFilling, gpuPending;
         // ljudspår för ljudsynk och Whisper (visas bara när filmen har mer än ett ljudspår)
         Label audioLabel; ComboBox audioCombo; bool audioFilling;
-        string transcriptTag = "whisper";   // märket i filnamnet när texten sparas: whisper, eller bildtext när den är läst ur bilder (PGS)
+        string transcriptTag = "whisper";   // märket i filnamnet när texten sparas: whisper, eller bildtext när den är läst ur bilder
         List<Cue> transcript; string transcriptLang = ""; // Whisper-text från senaste ljudsynk
         List<Cue> origSynced; OrigSrtOption origUsed; string origLang = "";    // originaltexten (t.ex. engelska) efter synk mot ljudet
         LinkLabel saveTextBtn;
@@ -124,7 +124,7 @@ namespace TextSync
 
         string mkvPath;                // referens-MKV (filen hålls inte öppen)
         List<Cue> refSrtCues;          // om referensen är en SRT
-        string refSup;                 // om referensen är en .sup-fil (bildbaserad undertext)
+        string refSup;                 // om referensen är bildbaserad undertext i en egen fil (.sup eller .idx)
         bool refHasText = true;        // false = bara tiderna i bildtexten gick att läsa
         LinkLabel capsLink;            // ruta 2: "Rätta stora bokstäver…", och efter rättningen "Spara texten utan synk…"
         List<Cue> capsBefore;          // texten i ruta 2 före rättningen, för Ångra före synken
@@ -228,6 +228,10 @@ namespace TextSync
                 UpdateGpuVisibility();
                 var oo = trackCombo.SelectedItem as OrigSrtOption;
                 if (oo != null) { refInfo.ForeColor = Muted; refInfo.Text = "Originaltext: " + oo.Cues.Count + " repliker – synkas mot ljudet och kontrolleras med Whisper."; }
+                else if (trackCombo.SelectedItem is PgsOption && ((PgsOption)trackCombo.SelectedItem).TimesOnly && refInfo.ForeColor != ErrColor)
+                    refInfo.Text = "Bara tiderna i bildtexten används. Det räcker för synken, men referenstexten visas inte i listan.";
+                else if (SelectedPgs() != null && refInfo.ForeColor != ErrColor)   // språken kan ha olika stöd i Windows
+                    refInfo.Text = "Bildbaserad text, " + MkvTrack.LanguageName(SelectedPgs().Language) + ". " + PgsNote(SelectedPgs().Language);
                 else if (refInfoDefault.Length > 0 && refInfo.ForeColor != ErrColor) refInfo.Text = refInfoDefault;
             };
             refInfo = new Label { AutoSize = true, ForeColor = Muted, UseMnemonic = false, Text = "Klicka här eller dra in en film eller en undertext." };
@@ -1365,8 +1369,11 @@ namespace TextSync
             if (busy || files == null || files.Length == 0) return;
             // startas efter att dra-och-släpp är klart, så att Utforskaren inte står låst medan fönstret är öppet
             if (LooksLikeSeason(files)) { BeginInvoke(new Action(() => OpenSeason(files))); return; }
-            // en .sup-fil (bildtext) och en undertext: bildtexten är alltid referensen
-            var sup = files.Where(f => !Directory.Exists(f) && Path.GetExtension(f).ToLowerInvariant() == ".sup").ToList();
+            // en .sup- eller .idx-fil (bildtext) och en undertext: bildtexten är alltid referensen
+            var sup = files.Where(f => !Directory.Exists(f) && (Path.GetExtension(f).ToLowerInvariant() == ".sup" || VobSub.IsIdx(f) || VobSub.IsSub(f))).ToList();
+            // .idx och .sub är ett par och räknas som en fil
+            files = files.Where(f => !(sup.Contains(f) && VobSub.IsSub(f) && sup.Any(o => SamePath(o, VobSub.Partner(f))))).ToArray();
+            sup = sup.Where(f => files.Contains(f)).ToList();
             if (sup.Count > 0 && !files.Any(f => IsMkv(f) || Audio.IsVideo(f)))
             {
                 LoadReference(sup[0]);
@@ -1387,6 +1394,7 @@ namespace TextSync
                 if (mkvPath != null) AddOrig(of);
                 else if (note == null) note = "\"" + Path.GetFileName(of) + "\" användes inte – filmen kunde inte läsas.";
             }
+            if (sup.Count > 0 && note == null) note = "\"" + Path.GetFileName(sup[0]) + "\" användes inte, eftersom filmen är referens. Dra in den utan filmen om bildtexten ska vara referens.";
             if (note != null) { statusLabel.Text = note; statusLabel.ForeColor = ErrColor; }
             // startas efter att dra-och-släpp är klart, så att Utforskaren inte står låst om en varningsruta visas
             if (autoSync && syncBtn.Enabled && files.Length >= 2) BeginInvoke(new Action(async () => await DoSync()));
@@ -1563,7 +1571,7 @@ namespace TextSync
                 "Där väljer du också ljust eller mörkt utseende. \"Jämför också vad raderna betyder\" parar ihop raderna med referenstexten efter betydelse och flyttar rader som ligger fel. Det är nytt, så kontrollera resultatet: flyttade rader är märkta ⇄, rutan Betydelse i resultatet säger om det blev bättre, och länken ovanför listan växlar mellan den vanliga synken och synken med jämförelsen. Det du ser är det som sparas. Har referensen delat replikerna på raderna på ett annat sätt föreslår programmet samma indelning (blå rader märkta \"Flytta?\").\n\n" +
                 "Kodade tecken som &amp; i texten görs alltid om till riktiga tecken (&), och trasig formatering som <i> utan avslut lagas. Sådana rader är märkta ✎ i listan: håll muspekaren över raden för att se vad som stod i filen. " +
                 "Visar din TV <i> som text? Kryssa i \"Ta bort kursiv och annan formatering\" i Inställningar. Kryssar du ur rutan kommer formateringen tillbaka.\n\n" +
-                "Har filmen bara bildbaserad text (PGS, från Blu-ray) läser programmet texten ur bilderna med Windows egen textigenkänning. Går det inte används bara tiderna, och synken fungerar ändå.\n\n" +
+                "Har filmen bara bildbaserad text (från Blu-ray eller dvd) läser programmet texten ur bilderna med Windows egen textigenkänning. Går det inte används bara tiderna, och synken fungerar ändå.\n\n" +
                 "Är texten skriven med bara STORA BOKSTÄVER: klicka \"Rätta stora bokstäver…\" i ruta 2, helst efter synken, så hämtas namnen ur referensen. " +
                 "I Inställningar kan du låta Claude göra det noggrannare med din egen prenumeration. Det är frivilligt.\n\n" +
                 "Hel säsong (knappen Hel säsong… uppe till höger, eller dra in en mapp): alla avsnitt synkas i kö och varje undertext sparas bredvid sitt avsnitt. " +

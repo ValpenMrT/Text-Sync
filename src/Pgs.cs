@@ -27,7 +27,8 @@ namespace TextSync
     public class PgsCue
     {
         internal class Part { public PgsObject Obj; public int X, Y; }
-        internal class PgsObject { public int W, H; public byte[] Rle; }
+        // Dvd = VobSub: hela bildpaketet ligger i Rle, och raderna börjar vid Top och Bottom
+        internal class PgsObject { public int W, H, Top, Bottom; public byte[] Rle; public bool Dvd; }
 
         public double Start, End;
         internal List<Part> Parts = new List<Part>();
@@ -58,12 +59,13 @@ namespace TextSync
             int max = 0;
             foreach (var p in Parts)
             {
-                var idx = Decode(p.Obj);
+                var idx = p.Obj.Dvd ? VobSub.Decode(p.Obj) : Decode(p.Obj);
+                var luma = p.Obj.Dvd ? VobSub.FixLuma(idx, p.Obj.W, p.Obj.H, Luma, Alpha) : Luma;
                 for (int y = 0; y < p.Obj.H; y++)
                     for (int x = 0; x < p.Obj.W; x++)
                     {
                         int c = idx[y * p.Obj.W + x];
-                        int v = Luma[c] * Alpha[c] / 255;
+                        int v = luma[c] * Alpha[c] / 255;
                         if (v > max) max = v;
                         lit[(p.Y - y0 + y) * w + p.X - x0 + x] = (byte)v;
                     }
@@ -81,7 +83,20 @@ namespace TextSync
             for (int i = 0; i < g.Pixels.Length; i++) g.Pixels[i] = 255;
             for (int y = 0; y < (b - t + 1) * k; y++)
                 for (int x = 0; x < (r - l + 1) * k; x++)
-                    g.Pixels[(y + M) * g.Width + x + M] = (byte)(255 - Math.Min(255, lit[(t + y / k) * w + l + x / k] * 255 / max));
+                {
+                    int v;
+                    if (k == 1) v = lit[(t + y) * w + l + x];
+                    else
+                    {
+                        // mjuk förstoring: trappstegen i små bokstäver läses annars fel
+                        double sx = Math.Max(0, (x + 0.5) / k - 0.5), sy = Math.Max(0, (y + 0.5) / k - 0.5);
+                        int ix = (int)sx, iy = (int)sy, jx = Math.Min(ix + 1, r - l), jy = Math.Min(iy + 1, b - t);
+                        double fx = sx - ix, fy = sy - iy;
+                        int p0 = (t + iy) * w + l, p1 = (t + jy) * w + l;
+                        v = (int)((lit[p0 + ix] * (1 - fx) + lit[p0 + jx] * fx) * (1 - fy) + (lit[p1 + ix] * (1 - fx) + lit[p1 + jx] * fx) * fy);
+                    }
+                    g.Pixels[(y + M) * g.Width + x + M] = (byte)(255 - Math.Min(255, v * 255 / max));
+                }
             return g;
         }
 

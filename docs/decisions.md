@@ -2,6 +2,20 @@
 
 Nyast först.
 
+## 2026-12-27 – 2.4.36: Dvd-texter (VobSub), val för bildtext, och stora bokstäver i Hel säsong
+- **Område:** synk / GUI
+- **Önskemål (ägaren):** rätta stora bokstäver också i Hel säsong, kunna välja att bildtexten bara ger tider eller både tider och text eller tal, och kunna läsa texter från dvd.
+- **Beslut:**
+  - **VobSub** läses ur MKV och filparet `.idx` + `.sub` med egen kod (`VobSub.cs`). Bilderna går genom samma textigenkänning, sparade resultat och val som PGS. Färgtabellen i dvd-filer kan vara fel, så konturen känns igen på att den gränsar mot det genomskinliga.
+  - **Referens** har tre val per bildspår: tider och text (förvalt), bara tiderna, och kontroll mot talet med Whisper (samma val som för vanliga textspår). I Hel säsong finns valet bara tiderna. Kontroll mot talet finns inte i Hel säsong, varken för bildtext eller vanlig text.
+  - **Rätta stora bokstäver** är en kryssruta i Hel säsong, av från början. Är den av står det i beskedet att texten har stora bokstäver. Claude används om det är påslaget i Inställningar, och slås av för resten av kön om det slutar fungera.
+  - Små bilder förstoras mjukt i stället för med trappsteg. Kursiva l som läses som snedstreck rättas.
+- **Provat:** dvd-texter skapade med ett fristående skript och lästa av MKVToolNix, eftersom ingen riktig dvd-text fanns på datorn. Tiderna stämde exakt. Av orden lästes 97–99 % rätt i vanlig stil och 95 % i kursiv. Synken mot svensk text gav rätt förskjutning inom 0,01 s, och Hel säsong med två dvd-filmer gav Bra på båda. Whisper-kontroll med PGS provades på åtta minuter av en riktig film: alla rader i takt.
+- **Inte provat:** texter från en riktig dvd, och Windows 10.
+- **Kvar:** VOB-filer direkt från skivan går inte att läsa. Ett filpar `.idx` + `.sub` bredvid filmen används inte i Hel säsong, bara spår inne i filmen.
+- **Test:** 332 av 332 kontroller (9 nya).
+- **Product-check (oberoende granskning):** inget blockerande. Rättat före släppet: en bildtextfil som dras in med filmen nämns i ett meddelande, anvisningen om stora bokstäver i Hel säsong stämmer med knapparna, beskedet i ruta 1 följer det valda språket, sparad bildtext från 2.4.35 läses om, och FAQ:n använder rätt namn på valen.
+
 ## 2026-12-27 – 2.4.35: Bildtext (PGS) som referens, rättning av stora bokstäver, och frivillig hjälp av Claude
 - **Område:** synk / GUI / data
 - **Önskemål (ägaren):** läsa PGS-texter för att synka mot svensk text, kunna ta hjälp av Claude med en egen prenumeration om det behövs, och göra om texter med bara stora bokstäver. Prenumerationen ska vara frivillig och bara ge vissa extra funktioner. Saknas textigenkänning i Windows ska användaren få veta vad som krävs.

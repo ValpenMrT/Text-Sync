@@ -48,24 +48,9 @@ namespace TextSync
             {
                 await Task.Run(() =>
                 {
-                    var names = Casing.Names(reference, src);
-                    fixedCues = Casing.Fix(src, rows, names, out changed);
-                    if (!ai) return;
-                    Progress(0, "Kontrollerar Claude Code…");
-                    var st = ClaudeCode.Check(token);
-                    if (!st.Ready) { note = " Claude användes inte: " + st.Text + " Se Inställningar."; return; }
-                    string error;
-                    var known = new HashSet<string>(Casing.Names(null, src).Values);
-                    var ans = ClaudeCode.FixCase(rows.Select(i => src[i].Text).ToList(), names.Values.Where(n => !known.Contains(n)).Distinct(),
-                        (p, s) => { if (!token.IsCancellationRequested) Progress(p, s); }, token, out error);
-                    for (int k = 0; k < rows.Count; k++)
-                    {
-                        if (ans[k] == null || (Casing.IsCaps(ans[k]) && !Casing.IsCaps(fixedCues[rows[k]].Text))) continue;
-                        var c = src[rows[k]].Clone(); c.Text = ans[k]; fixedCues[rows[k]] = c; byClaude++;
-                    }
-                    note = error != null ? " Claude kunde inte göra " + (byClaude > 0 ? "resten" : "det") + " (" + error.TrimEnd('.') + "), så " + (rows.Count - byClaude) + " rader är rättade med de egna reglerna."
-                        : " Rättat med Claude" + (byClaude < rows.Count ? ", utom " + (rows.Count - byClaude) + " rader som är rättade med de egna reglerna." : ".");
-                    changed = rows.Count(i => fixedCues[i].Text != src[i].Text);
+                    bool problem;
+                    fixedCues = Casing.FixRows(src, rows, reference, ai, (p, m) => { if (!token.IsCancellationRequested) Progress(p, m); }, token, out changed, out byClaude, out note, out problem);
+                    if (note.Length > 0) note = " " + note;
                 });
                 token.ThrowIfCancellationRequested();
             }

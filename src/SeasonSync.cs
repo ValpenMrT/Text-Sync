@@ -8,13 +8,15 @@ using System.Threading;
 namespace TextSync
 {
     // Vad som används som referens för varje avsnitt
-    public enum SeasonRefMode { Auto = 0, Speech = 1, Combined = 2 }   // Auto = filmens textspår, annars filmens ljud
+    public enum SeasonRefMode { Auto = 0, Speech = 1, Combined = 2, AutoTimes = 3 }   // Auto = filmens textspår, annars bildtext, annars filmens ljud. AutoTimes = samma, men av bildtext används bara tiderna
 
     public class SeasonOptions
     {
         public string Lang = "sv";
         public SyncMode Mode = SyncMode.Smart;
         public bool DetectFramerate = true, RemoveHi, StripFormatting;
+        public bool FixCaps;     // rätta texter som är skrivna med bara stora bokstäver
+        public bool CapsClaude;  // med hjälp av Claude (Inställningar)
         public bool SaveUnsure;  // spara även avsnitt som får beskedet Osäkert (ägarens val, från början av)
         public bool MakeMkv;     // lägg också in undertexten i en kopia av filmen: "Filmnamn (Text Sync).mkv" bredvid filmen
         public SeasonRefMode Ref = SeasonRefMode.Auto;
@@ -55,21 +57,22 @@ namespace TextSync
         // Ett spår med bara tvingad text räcker inte som referens, så då används ljudet.
         public static RefChoice ChooseRef(string film, SeasonRefMode mode, bool whisperOk)
         {
-            var c = new RefChoice { Mode = mode == SeasonRefMode.Combined || (mode == SeasonRefMode.Auto && whisperOk) ? AudioMode.Combined : AudioMode.Speech };
+            bool auto = mode == SeasonRefMode.Auto || mode == SeasonRefMode.AutoTimes;
+            var c = new RefChoice { Mode = mode == SeasonRefMode.Combined || (auto && whisperOk) ? AudioMode.Combined : AudioMode.Speech };
             List<Audio.AudioStream> streams;
             if (MainForm.IsMkv(film))
             {
                 List<MkvTrack> tracks;
                 using (var f = new MkvFile(film)) tracks = f.Tracks;   // stängs direkt så att filmen inte låses
                 var text = tracks.Where(t => t.IsSubtitle && t.IsText).ToList();
-                if (mode == SeasonRefMode.Auto && text.Count > 0)
+                if (auto && text.Count > 0)
                 {
                     var pick = text[MainForm.PickTextTrack(text)];
                     if (!pick.Forced) c.Track = pick;
                 }
-                // ingen vanlig text: bildbaserad text (PGS), som är säkrare än ljudet
-                var pgs = tracks.Where(t => t.IsSubtitle && t.IsPgs).ToList();
-                if (mode == SeasonRefMode.Auto && c.Track == null && pgs.Count > 0)
+                // ingen vanlig text: bildbaserad text (PGS eller VobSub), som är säkrare än ljudet
+                var pgs = tracks.Where(t => t.IsSubtitle && t.IsImage).ToList();
+                if (auto && c.Track == null && pgs.Count > 0)
                 {
                     var pick = pgs[MainForm.PickTextTrack(pgs)];
                     if (!pick.Forced) c.Track = pick;
@@ -117,15 +120,15 @@ namespace TextSync
             {
                 var choice = ChooseRef(it.RefPath, o.Ref, o.WhisperOk);
                 how = "";
-                if (choice.Track != null && choice.Track.IsPgs)
+                if (choice.Track != null && choice.Track.IsImage)
                 {
                     PgsText pt;
-                    try { pt = Ocr.Read(it.RefPath, choice.Track, (p, s) => { ct.ThrowIfCancellationRequested(); progress(p * 40 / 100, s); }, ct); }
+                    try { pt = Ocr.Read(it.RefPath, choice.Track, (p, s) => { ct.ThrowIfCancellationRequested(); progress(p * 40 / 100, s); }, ct, false, o.Ref == SeasonRefMode.AutoTimes); }
                     catch (InvalidDataException ex) { Log.Info("Bildtexten i " + it.RefPath + " gick inte att läsa, ljudet används: " + ex.Message); pt = new PgsText(); }
                     refc = pt.HasText ? Markup.FixAll(pt.Cues) : pt.Cues; truncated = pt.Truncated; hasText = pt.HasText;
                     how = "filmens bildtext (" + choice.Track + "), " + pt.Info;
                     if (refc.Count < 5) { refc = null; hasText = true; truncated = false; }
-                    else if (!hasText) notes.Add("Bara tiderna i bildtexten användes, och det räcker för synken. " + pt.Problem);
+                    else if (!hasText && !pt.TimesOnly) notes.Add("Bara tiderna i bildtexten användes, och det räcker för synken. " + pt.Problem);
                 }
                 else if (choice.Track != null)
                 {
@@ -199,6 +202,22 @@ namespace TextSync
             }
             else
             {
+                // stora bokstäver rättas sist, när det är klart att avsnittet ska sparas. Namnen hämtas ur referensen.
+                bool caps = Casing.IsCapsText(output), capsDone = false;
+                if (caps && !o.FixCaps) notes.Add("Texten är skriven med bara stora bokstäver. Vill du ändra det: klicka Återställ avsnittet, kryssa i Rätta stora bokstäver och synka igen.");
+                else if (caps)
+                {
+                    progress(98, "Rättar stora bokstäver…");
+                    int nCaps, byClaude; string capsNote; bool capsProblem;
+                    var capsRows = Enumerable.Range(0, output.Count).Where(i => Casing.IsCaps(output[i].Text)).ToList();
+                    output = Casing.FixRows(output, capsRows, refIsText && hasText ? refc : null, o.CapsClaude, (p, s) => { ct.ThrowIfCancellationRequested(); progress(98, s); }, ct, out nCaps, out byClaude, out capsNote, out capsProblem);
+                    ct.ThrowIfCancellationRequested();
+                    capsDone = true;
+                    notes.Add("Stora bokstäver rättade på " + nCaps + " rader. Kontrollera namnen." + (refIsText && hasText ? "" : " Referensen har ingen text att hämta namn ur, så ovanliga namn kan ha fått liten bokstav.") + (capsNote.Length > 0 ? " " + capsNote : ""));
+                    // går Claude inte att använda (t.ex. gränsen är nådd) försöker kön inte igen för varje avsnitt
+                    if (capsProblem) { o.CapsClaude = false; notes.Add("Resten av avsnitten i kön rättas med de egna reglerna."); }
+                    Log.Info("Säsong " + it.Title + ": stora bokstäver, " + nCaps + " rader rättade, " + byClaude + " med Claude");
+                }
                 string wanted = it.OutputPath(o.Lang);
                 string outPath = it.FreeOutputPath(o.Lang);   // skriver aldrig över en fil: finns den önskade redan får den nya ".synkad" i namnet
                 if (outPath == null || MainForm.SamePath(outPath, it.RefPath)) throw new InvalidDataException("Det går inte att avgöra var undertexten ska sparas.");
@@ -210,6 +229,7 @@ namespace TextSync
                 bool good = q.Verdict == Verdict.Good && wrongEp == null && wrongLen == null && !truncated;
                 res.State = unsure ? EpisodeState.Unsure : good ? EpisodeState.Good : EpisodeState.Check;
                 res.Text = unsure ? "✖ Osäkert – sparad ändå" : good ? "✔ Bra – sparad" : "⚠ Kontrollera – sparad";
+                if (capsDone) res.Text += ", stora bokstäver rättade";
                 detail.Add("Sparad: " + outPath);
                 if (!MainForm.SamePath(outPath, wanted))
                 {

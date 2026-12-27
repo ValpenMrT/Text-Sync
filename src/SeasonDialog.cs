@@ -36,7 +36,7 @@ namespace TextSync
         Label intro, info, status;
         ProgressBar progress;
         ComboBox refCombo;
-        CheckBox mkvCheck, unsureCheck;
+        CheckBox mkvCheck, unsureCheck, capsCheck;
         Button oldBtn;   // visar den gamla undertexten som ligger kvar bredvid den nya (programmet skriver aldrig över)
         Button addFolderBtn, addFilesBtn, clearBtn, swapBtn, skipBtn, openBtn, undoOneBtn, runBtn, muxBtn, restoreBtn, closeBtn;
         readonly float k;
@@ -93,8 +93,9 @@ namespace TextSync
             refCombo.Items.AddRange(new object[] {
                 "Automatiskt – filmens text, annars filmens ljud",
                 "Filmens ljud A – taldetektering (snabb)",
-                "Filmens ljud A+B – med Whisper (säkrast mot ljud)" });
-            int rm; if (!int.TryParse(Tools.GetSetting("seasonref", "0"), out rm) || rm < 0 || rm > 2) rm = 0;
+                "Filmens ljud A+B – med Whisper (säkrast mot ljud)",
+                "Automatiskt – men bara tiderna i bildbaserad text" });
+            int rm; if (!int.TryParse(Tools.GetSetting("seasonref", "0"), out rm) || rm < 0 || rm > 3) rm = 0;
             refCombo.SelectedIndex = rm;
             refCombo.SelectedIndexChanged += (s, e) =>
             {
@@ -119,7 +120,11 @@ namespace TextSync
                 UpdateButtons();
             };
             tips.SetToolTip(unsureCheck, "Osäkert betyder att texten inte verkar passa filmen. Utan kryss sparas ingenting för de avsnitten.\nMed kryss sparas de ändå, och du kan ångra med Återställ avsnittet.");
-            top.Controls.Add(mkvCheck); top.Controls.Add(unsureCheck);
+            unsureCheck.Margin = new Padding(0, 8, 24, 0);
+            capsCheck = new CheckBox { Text = "&Rätta stora bokstäver", AutoSize = true, Margin = new Padding(0, 8, 0, 0), Checked = Tools.GetSetting("seasoncaps", "0") == "1" };
+            capsCheck.CheckedChanged += (s, e) => Tools.SetSetting("seasoncaps", capsCheck.Checked ? "1" : "0");
+            tips.SetToolTip(capsCheck, "Undertexter som är skrivna med BARA STORA BOKSTÄVER görs om till vanlig skrift, med stor bokstav först i meningen och i namn.\nNamnen hämtas ur referensen när den är text. Andra undertexter ändras inte.\nHar du slagit på hjälp av Claude för stora bokstäver i Inställningar används den också här.");
+            top.Controls.Add(mkvCheck); top.Controls.Add(unsureCheck); top.Controls.Add(capsCheck);
             root.Controls.Add(top, 0, 1);
 
             // --- listan: ett avsnitt per rad
@@ -470,7 +475,7 @@ namespace TextSync
             var sel = Selected;
             int pending = rows.Count(Pending);
             bool anyDone = rows.Any(r => r.Out.State != EpisodeState.Waiting);
-            foreach (Control c in new Control[] { addFolderBtn, addFilesBtn, refCombo, mkvCheck, unsureCheck }) c.Enabled = !busy;
+            foreach (Control c in new Control[] { addFolderBtn, addFilesBtn, refCombo, mkvCheck, unsureCheck, capsCheck }) c.Enabled = !busy;
             clearBtn.Enabled = !busy && rows.Count > 0;
             swapBtn.Enabled = !busy && sel != null && !sel.Out.Saved;
             skipBtn.Enabled = !busy && sel != null && Paired(sel.Item) && !sel.Out.Saved;
@@ -660,7 +665,7 @@ namespace TextSync
                     // Filmer utan textspår synkas mot ljudet. Finns inte Whisper (eller inget NVIDIA-kort) väljer användaren själv:
                     // A+B, som kan behöva en nedladdning eller ta lång tid, eller A som går fort (ägarens svar 2026-11-11).
                     bool asked = false;
-                    if (mode == SeasonRefMode.Auto && needAudio && !wok)
+                    if ((mode == SeasonRefMode.Auto || mode == SeasonRefMode.AutoTimes) && needAudio && !wok)
                     {
                         bool ready = Tools.WhisperReady(), gpu = Audio.WhisperDevice >= 0;
                         int pick = ConfirmDialog.Choose(this, MainForm.Caption,
@@ -686,6 +691,7 @@ namespace TextSync
                 if (Options.Meaning && anyText && !await main.EnsureMeaningTools(token, this, Progress)) Options.Meaning = false;
                 // MKV-kopior: MKVToolNix måste finnas, och kopiorna är lika stora som filmerna
                 Options.SaveUnsure = unsureCheck.Checked;
+                Options.FixCaps = capsCheck.Checked; Options.CapsClaude = ClaudeCode.ForCaps;
                 Options.MakeMkv = mkvCheck.Checked && films.Count > 0;
                 if (Options.MakeMkv)
                 {

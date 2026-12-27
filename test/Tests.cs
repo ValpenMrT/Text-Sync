@@ -217,6 +217,91 @@ namespace TextSync
             return o.ToArray();
         }
 
+        // Dvd-bildtext (VobSub): ett bildpaket med vit text, svart kontur och sluttid
+        static byte[] VobSpu(string text, double dur)
+        {
+            int w = 640, h = 44;
+            var px = new byte[w * h];
+            using (var bmp = new System.Drawing.Bitmap(w, h))
+            {
+                using (var g = System.Drawing.Graphics.FromImage(bmp))
+                using (var f = new System.Drawing.Font("Arial", 28, System.Drawing.GraphicsUnit.Pixel))
+                {
+                    g.Clear(System.Drawing.Color.Black);
+                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    g.DrawString(text, f, System.Drawing.Brushes.White, 6, 4);
+                }
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int v = bmp.GetPixel(x, y).R; px[y * w + x] = (byte)(v > 170 ? 1 : v > 85 ? 3 : 0); }
+            }
+            for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++)
+                if (px[y * w + x] == 0 && new[] { -1, 1, -w, w }.Any(k => px[y * w + x + k] == 1 || px[y * w + x + k] == 3)) px[y * w + x] = 2;
+            var o = new List<byte> { 0, 0, 0, 0 };
+            var at = new int[2];
+            for (int field = 0; field < 2; field++)
+            {
+                at[field] = o.Count;
+                for (int y = field; y < h; y += 2)
+                {
+                    var nb = new List<int>();
+                    for (int x = 0; x < w; )
+                    {
+                        int c = px[y * w + x], n = 1;
+                        while (x + n < w && px[y * w + x + n] == c) n++;
+                        if (x + n == w) { nb.AddRange(new[] { 0, 0, 0, c }); break; }
+                        n = Math.Min(n, 255); x += n;
+                        int v = n << 2 | c;
+                        if (n >= 64) nb.AddRange(new[] { 0, v >> 8, v >> 4 & 15, v & 15 }); else if (n >= 16) nb.AddRange(new[] { 0, v >> 4, v & 15 }); else if (n >= 4) nb.AddRange(new[] { v >> 4, v & 15 }); else nb.Add(v);
+                    }
+                    if ((nb.Count & 1) != 0) nb.Add(0);
+                    for (int i = 0; i < nb.Count; i += 2) o.Add((byte)(nb[i] << 4 | nb[i + 1]));
+                }
+            }
+            int c1 = o.Count, x1 = 40, x2 = x1 + w - 1, y1 = 500, y2 = y1 + h - 1, c2 = c1 + 24, q = (int)Math.Round(dur * 90 / 1024);
+            o.AddRange(new byte[] { 0, 0, (byte)(c2 >> 8), (byte)c2, 3, 0x32, 0x10, 4, 0xFF, 0xF0, 5, (byte)(x1 >> 4), (byte)(x1 << 4 | x2 >> 8), (byte)x2, (byte)(y1 >> 4), (byte)(y1 << 4 | y2 >> 8), (byte)y2,
+                6, (byte)(at[0] >> 8), (byte)at[0], (byte)(at[1] >> 8), (byte)at[1], 1, 0xFF });
+            o.AddRange(new byte[] { (byte)(q >> 8), (byte)q, (byte)(c2 >> 8), (byte)c2, 2, 0xFF });
+            o[0] = (byte)(o.Count >> 8); o[1] = (byte)o.Count; o[2] = (byte)(c1 >> 8); o[3] = (byte)c1;
+            return o.ToArray();
+        }
+
+        const string VobHead = "size: 720x576\npalette: 000000, ffffff, 101010, 808080, 444444, 444444, 444444, 444444, 444444, 444444, 444444, 444444, 444444, 444444, 444444, 444444\n";
+
+        // Filparet .idx + .sub med två språk. Bilderna delas på flera paket, som på en riktig dvd, och paketen för det andra språket ligger emellan.
+        static void WriteVob(string idx, List<Cue> subs)
+        {
+            var sb = new MemoryStream(); var lines = new[] { new StringBuilder(), new StringBuilder() };
+            foreach (var c in subs)
+            {
+                var spu = new[] { VobSpu(c.Text, c.End - c.Start), VobSpu("Rad", c.End - c.Start) };
+                var pos = new[] { 0, 0 };
+                var t = TimeSpan.FromMilliseconds(c.Start);
+                while (pos[0] < spu[0].Length || pos[1] < spu[1].Length)
+                    for (int k = 0; k < 2; k++)
+                    {
+                        if (pos[k] >= spu[k].Length) continue;
+                        if (pos[k] == 0) lines[k].AppendFormat("timestamp: {0:00}:{1:00}:{2:00}:{3:000}, filepos: {4:x9}\n", (int)t.TotalHours, t.Minutes, t.Seconds, t.Milliseconds, sb.Length);
+                        int n = Math.Min(700, spu[k].Length - pos[k]);
+                        var pack = Cat(new byte[] { 0, 0, 1, 0xBA, 0x44, 0, 4, 0, 4, 1, 1, 0x89, 0xC3, 0xF8, 0, 0, 1, 0xBD, (byte)(n + 4 >> 8), (byte)(n + 4), 0x81, 0, 0, (byte)(0x20 + k) }, spu[k].Skip(pos[k]).Take(n).ToArray());
+                        sb.Write(pack, 0, pack.Length); pos[k] += n;
+                    }
+            }
+            File.WriteAllBytes(Path.ChangeExtension(idx, ".sub"), sb.ToArray());
+            File.WriteAllText(idx, "# VobSub index file, v7 (do not modify this line!)\n" + VobHead + "langidx: 0\n\nid: sv, index: 1\n" + lines[1] + "\nid: en, index: 0\n" + lines[0]);
+        }
+
+        static void WriteVobMkv(string path, List<Cue> subs)
+        {
+            var tracks = El(0x1654AE6B, El(0xAE, Cat(U(0xD7, 1), U(0x83, 0x11), S(0x86, "S_VOBSUB"), S(0x22B59C, "eng"), S(0x63A2, VobHead))));
+            var body = new MemoryStream();
+            var head = Cat(El(0x1549A966, U(0x2AD7B1, 1000000)), tracks); body.Write(head, 0, head.Length);
+            foreach (var c in subs)
+            {
+                var cl = El(0x1F43B675, Cat(U(0xE7, (ulong)c.Start), El(0xA3, Cat(new byte[] { 0x81, 0, 0, 0x80 }, VobSpu(c.Text, c.End - c.Start)))));
+                body.Write(cl, 0, cl.Length);
+            }
+            File.WriteAllBytes(path, Cat(El(0x1A45DFA3, Cat(U(0x4286, 1), S(0x4282, "matroska"))), El(0x18538067, body.ToArray())));
+        }
+
         static void WritePgsMkv(string path, List<Cue> subs)
         {
             var tracks = El(0x1654AE6B, El(0xAE, Cat(U(0xD7, 1), U(0x83, 0x11), S(0x86, "S_HDMV/PGS"), S(0x22B59C, "eng"))));
@@ -1497,6 +1582,15 @@ namespace TextSync
                     Srt.Save(t4, Distort(o2, t => t + 900).Select(c => new Cue(c.Start, c.End, "<i>" + c.Text + "</i>")).ToList());
                     var it4 = new SeasonItem { RefPath = plan[1].RefPath, RefIsVideo = true, TargetPath = t4, Include = true };
                     var r4 = SeasonSync.SyncOne(it4, new SeasonOptions { Lang = "sv", StripFormatting = true }, () => run, (a, b) => { }, System.Threading.CancellationToken.None);
+                    // stora bokstäver rättas när det är valt, och annars står det i beskedet
+                    string tCaps = Path.Combine(sd, "Subs", "serie 1x02 versal.srt");
+                    Srt.Save(tCaps, Distort(o2, t => t + 900).Select(c => new Cue(c.Start, c.End, "VI ÅKER TILL STOCKHOLM.")).ToList());
+                    var itC = new SeasonItem { RefPath = plan[1].RefPath, RefIsVideo = true, TargetPath = tCaps, Include = true };
+                    var rOff = SeasonSync.SyncOne(itC, new SeasonOptions { Lang = "sv" }, () => run, (a, b) => { }, System.Threading.CancellationToken.None);
+                    var rOn = SeasonSync.SyncOne(itC, new SeasonOptions { Lang = "sv", FixCaps = true }, () => run, (a, b) => { }, System.Threading.CancellationToken.None);
+                    Check("Hel säsong: stora bokstäver rättas bara när det är valt, och tiderna är desamma", rOff.Saved && rOn.Saved && Srt.Load(rOff.Entry.Path).All(c => c.Text == "VI ÅKER TILL STOCKHOLM.") && rOff.Detail.Contains("stora bokstäver") &&
+                        Srt.Load(rOn.Entry.Path).All(c => c.Text == "Vi åker till Stockholm.") && rOn.Text.Contains("stora bokstäver rättade") &&
+                        Srt.Load(rOn.Entry.Path).Select(c => c.Start).SequenceEqual(Srt.Load(rOff.Entry.Path).Select(c => c.Start)));
                     Check("Hel säsong: Ta bort formatering gäller det som sparas", r4.Saved && r4.Entry.Path != out2 && !File.ReadAllText(r4.Entry.Path).Contains("<i>") && inSync(r4.Entry.Path));
 
                     // inställningen Godkänn förslag om radindelning automatiskt gäller också det som sparas i kön
@@ -1520,7 +1614,7 @@ namespace TextSync
                     // återställning: det som fanns före kommer tillbaka, och den nya filen tas bort
                     var undone = SeasonUndo.RestoreAll(SeasonUndo.Latest());
                     Check("Hel säsong: Återställ tar bort alla filer som säsongssynken sparade, och det som fanns före är orört",
-                        undone.Count == 5 && undone.All(x => x.Outcome == RestoreOutcome.Removed) && Directory.GetFiles(sd, "*.synkad*.srt").Length == 0 &&
+                        undone.Count == 7 && undone.All(x => x.Outcome == RestoreOutcome.Removed) && Directory.GetFiles(sd, "*.synkad*.srt").Length == 0 &&
                         File.ReadAllBytes(t1).SequenceEqual(orig1) && !File.Exists(out2) && File.Exists(t2) && File.Exists(t3) && SeasonUndo.Latest() == null);
                     Check("Hel säsong: filmerna rörs aldrig", new[] { "Serie.S01E01.mkv", "Serie.S01E02.mkv", "Serie.S01E03.mkv" }.All(f => File.Exists(Path.Combine(sd, f))));
 
@@ -1861,6 +1955,48 @@ namespace TextSync
                 var chP = SeasonSync.ChooseRef(pmkv, SeasonRefMode.Auto, false);
                 Check("Hel säsong: finns ingen vanlig text i filmen används bildtexten före ljudet", chP.Track != null && chP.Track.IsPgs);
                 Check("PGS: vanliga läsfel rättas", Ocr.Tidy("lt's me. 1 know l'm", true) == "It's me. I know I'm" && Ocr.Tidy("_ Hej!", false) == "- Hej!" && Ocr.Tidy("Du är 1 av 10", false) == "Du är 1 av 10");
+                Check("Bildtext: ett snedstreck som är ett kursivt l rättas, men inte ett riktigt snedstreck",
+                    Ocr.Tidy("Al/ the peop/e ta/ked.", true) == "All the people talked." && Ocr.Tidy("he/she and/or mamma/pappa up/down 24/7 <i>km/h</i>", true) == "he/she and/or mamma/pappa up/down 24/7 <i>km/h</i>");
+
+                // bara tiderna: texten läses inte även om det går
+                var only = Ocr.Read(pmkv, ptr[0], (a, b) => { }, none2, false, true);
+                var chT = SeasonSync.ChooseRef(pmkv, SeasonRefMode.AutoTimes, false);
+                Check("Bildtext: valet bara tiderna läser ingen text och är inget fel, också i Hel säsong", !only.HasText && only.TimesOnly && only.Problem == null && only.Unread == 0 && times(only.Cues) && only.Cues.All(c => c.Text == Ocr.Placeholder) &&
+                    chT.Track != null && chT.Track.IsPgs && new PgsOption { Track = ptr[0], TimesOnly = true }.ToString().EndsWith("bara tiderna"));
+
+                // dvd (VobSub): .idx + .sub och MKV
+                string idx = Path.Combine(dir, "dvd.idx"), vmkv = Path.Combine(dir, "Dvdfilm.mkv"), vsub = Path.Combine(dir, "dvd.sub");
+                WriteVob(idx, pg); WriteVobMkv(vmkv, pg);
+                Func<List<Cue>, bool> dvdTimes = l => l.Count == pg.Count && Enumerable.Range(0, l.Count).All(i => Math.Abs(l[i].Start - pg[i].Start) < 2 && Math.Abs(l[i].End - pg[i].End) < 12);
+                var vt = VobSub.Tracks(idx);
+                Check("Dvd-text: filparet känns igen, med ett spår per språk", VobSub.IsIdx(idx) && VobSub.IsSub(vsub) && !VobSub.IsSub(idx) && VobSub.Partner(vsub) == idx && vt.Count == 2 && vt[0].Language == "sv" && vt[1].Language == "en" && vt[1].IsVobSub && !vt[1].IsText && MainForm.PickTextTrack(vt) == 1);
+                List<MkvTrack> vtr; using (var f = new MkvFile(vmkv)) vtr = f.Tracks;
+                var dvdA = Ocr.Read(idx, vt[1], (a, b) => { }, none2); var dvdB = Ocr.Read(vmkv, vtr[0], (a, b) => { }, none2);
+                Check("Dvd-text: tiderna läses rätt ur .idx + .sub och ur en MKV", vtr[0].IsImage && dvdTimes(dvdA.Cues) && dvdTimes(dvdB.Cues));
+                int rightA = dvdA.Cues.Where((c, i) => c.Text == pg[i].Text).Count(), rightB = dvdB.Cues.Where((c, i) => c.Text == pg[i].Text).Count();
+                Console.WriteLine("Dvd-text: {0} och {1} av {2} texter rätt lästa", rightA, rightB, pg.Count);
+                foreach (var w in dvdA.Cues.Where((c, i) => c.Text != pg[i].Text).Select(c => c.Text).Distinct()) Console.WriteLine("  avviker: " + w.Replace("\n", " / "));
+                Check("Dvd-text: texten läses ur bilderna när Windows kan det", noOcr != null || (rightA >= pg.Count * 8 / 10 && rightB >= pg.Count * 8 / 10));
+                // en avkortad .sub ger de bilder som finns, och en saknad .sub ett begripligt fel
+                var whole = File.ReadAllBytes(vsub);
+                string cutIdx = Path.Combine(dir, "kort.idx"); File.Copy(idx, cutIdx, true); File.WriteAllBytes(Path.ChangeExtension(cutIdx, ".sub"), whole.Take(whole.Length / 2).ToArray());
+                int part = VobSub.Parse(VobSub.ReadPackets(cutIdx, vt[1]), vt[1].Private).Count;
+                string lone = Path.Combine(dir, "ensam.idx"); File.Copy(idx, lone, true); string said = "";
+                try { VobSub.ReadPackets(lone, vt[1]); } catch (UserMessageException ex) { said = ex.Message; }
+                Check("Dvd-text: en avkortad fil ger de bilder som finns, och en saknad fil förklaras", part > 20 && part < 40 && said.Contains("ensam.sub") && said.Contains(".idx"));
+                // mörk text med ljus kontur, och en färgtabell utan färger: bokstäverna blir ändå svarta på vitt
+                var spu1 = new List<PgsPacket> { new PgsPacket(0, -1, VobSpu("Hello there", 2000)) };
+                Func<string, double> ink = cols => { var g = VobSub.Parse(spu1, Encoding.ASCII.GetBytes("size: 720x576\npalette: " + cols))[0].Render(); return g.Pixels.Count(v => v < 100) / (double)g.Pixels.Length; };
+                double inkOk = ink("000000, ffffff, 101010, 808080");
+                Check("Dvd-text: fel färger i filen ändrar inte vad som är bokstäver", inkOk > 0.02 && Math.Abs(ink("000000, 000000, 000000, 000000") - inkOk) < 0.01 && Math.Abs(ink("ffffff, 101010, f0f0f0, 808080") - inkOk) < 0.02);
+                var rnd = new Random(3); bool sturdy = true;
+                for (int i = 0; i < 300; i++)
+                {
+                    var bad = (byte[])spu1[0].Data.Clone(); for (int k = 0; k < 12; k++) bad[rnd.Next(k < 6 ? 4 : 0, bad.Length)] = (byte)rnd.Next(256);
+                    var ctl = (byte[])spu1[0].Data.Clone(); for (int k = 0; k < 4; k++) ctl[ctl.Length - 1 - rnd.Next(30)] = (byte)rnd.Next(256);
+                    try { foreach (var c in VobSub.Parse(new[] { new PgsPacket(0, -1, bad), new PgsPacket(5000, -1, ctl) }, null)) c.Render(); } catch (Exception ex) { sturdy = false; Console.WriteLine("  " + ex.GetType().Name + ": " + ex.Message); }
+                }
+                Check("Dvd-text: trasiga bilder stoppar inte läsningen", sturdy);
             }
 
             // ---- texter med bara stora bokstäver

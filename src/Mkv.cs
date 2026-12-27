@@ -22,6 +22,7 @@ namespace TextSync
         public bool Default = true; // FlagDefault, standard 1
         public int CompAlgo = -1;
         public byte[] CompSettings;
+        public byte[] Private;      // bara för VobSub: bildstorlek och färger
 
         public bool IsSubtitle { get { return Type == 0x11; } }
         public bool IsText
@@ -34,11 +35,14 @@ namespace TextSync
         }
         // Bildbaserad undertext från Blu-ray: läses med textigenkänning (Pgs.cs och Ocr.cs)
         public bool IsPgs { get { return Codec == "S_HDMV/PGS"; } }
+        // Bildbaserad undertext från dvd (VobSub.cs)
+        public bool IsVobSub { get { return Codec == VobSub.Codec; } }
+        public bool IsImage { get { return IsPgs || IsVobSub; } }
         public bool IsAss { get { return Codec.Contains("ASS") || Codec.Contains("SSA"); } }
 
         public override string ToString()
         {
-            string fmt = Codec.Replace("S_TEXT/", "").Replace("UTF8", "SRT").Replace("S_HDMV/PGS", "PGS, bilder");
+            string fmt = Codec.Replace("S_TEXT/", "").Replace("UTF8", "SRT").Replace("S_HDMV/PGS", "PGS, bilder").Replace(VobSub.Codec, "VobSub, bilder");
             string s = "Spår " + Number + ": " + LanguageName(Language);
             if (Name.Length > 0) s += " – " + Name;
             s += " (" + fmt + ")";
@@ -70,7 +74,7 @@ namespace TextSync
     {
         const uint ID_EBML = 0x1A45DFA3, ID_SEGMENT = 0x18538067, ID_INFO = 0x1549A966,
             ID_TCSCALE = 0x2AD7B1, ID_TRACKS = 0x1654AE6B, ID_TRACKENTRY = 0xAE,
-            ID_TRACKNUM = 0xD7, ID_TRACKTYPE = 0x83, ID_CODEC = 0x86, ID_LANG = 0x22B59C,
+            ID_TRACKNUM = 0xD7, ID_TRACKTYPE = 0x83, ID_CODEC = 0x86, ID_CODECPRIVATE = 0x63A2, ID_LANG = 0x22B59C,
             ID_LANGBCP = 0x22B59D, ID_NAME = 0x536E, ID_FORCED = 0x55AA, ID_DEFAULT = 0x88,
             ID_ENCODINGS = 0x6D80, ID_ENCODING = 0x6240, ID_COMPRESSION = 0x5034,
             ID_COMPALGO = 0x4254, ID_COMPSET = 0x4255,
@@ -206,7 +210,7 @@ namespace TextSync
 
         MkvTrack ParseTrack(long end)
         {
-            var t = new MkvTrack(); string bcp = null;
+            var t = new MkvTrack(); string bcp = null; byte[] priv = null;
             while (fs.Position < end)
             {
                 uint id = ReadId(); long s = ReadSize(); long p = fs.Position;
@@ -215,6 +219,7 @@ namespace TextSync
                     case ID_TRACKNUM: t.Number = ReadUInt(s); break;
                     case ID_TRACKTYPE: t.Type = (int)ReadUInt(s); break;
                     case ID_CODEC: t.Codec = ReadString(s); break;
+                    case ID_CODECPRIVATE: if (s > 0 && s < 65536) priv = ReadBytes(s); break;
                     case ID_LANG: t.Language = ReadString(s); break;
                     case ID_LANGBCP: bcp = ReadString(s); break;
                     case ID_NAME: t.Name = ReadString(s); break;
@@ -225,6 +230,7 @@ namespace TextSync
                 fs.Position = p + s;
             }
             if (!string.IsNullOrEmpty(bcp)) t.Language = bcp;
+            if (t.IsVobSub) t.Private = priv;
             return t;
         }
 
@@ -247,7 +253,7 @@ namespace TextSync
         // ---------- läs undertexter
         List<PgsPacket> raw;   // sätts medan ett bildspår läses: blocken sparas som de är
 
-        // Bildspår (PGS): blocken med sina tider, i tidsordning
+        // Bildspår (PGS och VobSub): blocken med sina tider, i tidsordning
         public List<PgsPacket> ReadPackets(MkvTrack track, Action<int> progress, Func<bool> cancel)
         {
             raw = new List<PgsPacket>();

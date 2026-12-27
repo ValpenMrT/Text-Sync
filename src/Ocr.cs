@@ -1,4 +1,4 @@
-// Text Sync - läser texten i bildbaserade undertexter (PGS) med textigenkänningen som finns i Windows 10 och 11.
+// Text Sync - läser texten i bildbaserade undertexter (PGS och VobSub) med textigenkänningen som finns i Windows 10 och 11.
 // Inget laddas ner och inget lämnar datorn. Saknas igenkänning för språket används ändå tiderna, som är det synken behöver.
 using System;
 using System.Collections.Generic;
@@ -24,23 +24,33 @@ namespace TextSync
         public bool Truncated;    // filmen var ofullständig
         public int Unread;        // bilder där ingen text hittades
         public string Claude;     // vad Claude gjorde, eller varför det inte gick (null = inte använd)
+        public bool TimesOnly;    // användaren valde att bara använda tiderna
         public string OtherLang;  // texten är läst med ett annat språks igenkänning (null = rätt språk)
         public string Problem;    // varför texten inte gick att läsa (null = den gick att läsa)
         public string Info
         {
             get
             {
-                return !HasText ? "bara tiderna ur bildtexten, texten gick inte att läsa"
+                return TimesOnly ? "bara tiderna i bildtexten, som du har valt" : !HasText ? "bara tiderna ur bildtexten, texten gick inte att läsa"
                     : "text läst ur bilder" + (Unread > 0 ? ", " + Unread + (Unread == 1 ? " bild" : " bilder") + " gick inte att läsa" : "") + (OtherLang != null ? ", " + OtherLang : "") + (Claude != null ? " (" + Claude + ")" : "");
             }
         }
+    }
+
+    // Val i referenslistan: hur en bildbaserad undertext används. Track = null betyder en .sup-fil.
+    // Tider och text ur en film är spåret självt (MkvTrack), och kontroll mot talet är TextCheckOption.
+    public class PgsOption
+    {
+        public MkvTrack Track;
+        public bool TimesOnly;
+        public override string ToString() { return (Track != null ? Track + "  – " : "Bildtext – ") + (TimesOnly ? "bara tiderna" : "tider och text"); }
     }
 
     public static class Ocr
     {
         public const string Placeholder = "(bildtext)";
         static readonly string CacheDir = Path.Combine(Log.Dir, "cache");
-        const int CacheVersion = 1;   // höjs när läsningen ändras, så att gamla resultat inte används
+        const int CacheVersion = 2;   // höjs när läsningen ändras, så att gamla resultat inte används
 
         // Språk som skrivs med andra alfabet än det latinska: de kan bara läsas med rätt språk installerat i Windows
         static readonly HashSet<string> NonLatin = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
@@ -91,12 +101,13 @@ namespace TextSync
             }
         }
 
-        // Läser ett PGS-spår ur en MKV (track) eller en .sup-fil (track = null). Resultatet sparas, så att det går fort nästa gång.
+        // Läser ett bildspår (PGS eller VobSub) ur en MKV eller en .idx-fil (track), eller en .sup-fil (track = null). Resultatet sparas, så att det går fort nästa gång.
+        // timesOnly = läs aldrig texten, alla rader blir platshållare.
         // claude = Claude rättar läsfel efteråt (frivilligt, Inställningar). Går det inte används texten som den är.
-        public static PgsText Read(string path, MkvTrack track, Action<int, string> progress, CancellationToken ct, bool claude = false)
+        public static PgsText Read(string path, MkvTrack track, Action<int, string> progress, CancellationToken ct, bool claude = false, bool timesOnly = false)
         {
             string lang = track != null ? track.Language : "und";
-            if (claude)
+            if (claude && !timesOnly)
             {
                 var plain = Read(path, track, (p, s) => progress(p * 7 / 10, s), ct);
                 if (!plain.HasText || plain.Truncated) return plain;
@@ -114,11 +125,11 @@ namespace TextSync
                 if (error == null) try { Srt.Save(aiFile, plain.Cues); } catch (Exception ex) { Log.Info("Den rättade bildtexten kunde inte sparas i cachen: " + ex.Message); }
                 return plain;
             }
-            string problem = Problem(lang);
-            bool canRead = problem == null;
+            string problem = timesOnly ? null : Problem(lang);
+            bool canRead = !timesOnly && problem == null;
             string tag = canRead ? EngineTag(lang) : "";
             string cache = CacheFile(path, track, tag);
-            var res = new PgsText { HasText = canRead, Problem = problem };
+            var res = new PgsText { HasText = canRead, Problem = problem, TimesOnly = timesOnly };
             // engelska läses bra med vilket latinskt språk som helst. Andra språk har bokstäver som kan bli fel (ł, ñ, ß)
             string code2 = ShortLang(lang);
             if (canRead && code2 != "und" && code2 != "en" && !tag.StartsWith(code2, StringComparison.OrdinalIgnoreCase))
@@ -128,29 +139,32 @@ namespace TextSync
                 try
                 {
                     res.Cues = Srt.Load(cache);
-                    res.Unread = res.Cues.Count(c => c.Text == Placeholder);
+                    res.Unread = canRead ? res.Cues.Count(c => c.Text == Placeholder) : 0;
                     if (res.Cues.Count > 0) return res;
                 }
                 catch (Exception ex) { Log.Info("Den sparade bildtexten kunde inte läsas: " + ex.Message); }
             }
             List<PgsPacket> packets;
             progress(0, "Läser bildtexten…");
+            byte[] priv = track != null ? track.Private : null;
             if (track == null) packets = Pgs.ReadSup(path);
+            else if (VobSub.IsIdx(path)) packets = VobSub.ReadPackets(path, track);
             else
                 using (var f = new MkvFile(path))
                 {
                     var t = f.Tracks.First(x => x.Number == track.Number);
+                    priv = t.Private;
                     packets = f.ReadPackets(t, p => progress(p / 2, "Läser bildtexten ur filmen… " + p + " %"), () => ct.IsCancellationRequested);
                     res.Truncated = f.Truncated;
                 }
             ct.ThrowIfCancellationRequested();
-            var images = Pgs.Parse(packets);
+            var images = track != null && track.IsVobSub ? VobSub.Parse(packets, priv) : Pgs.Parse(packets);
             packets = null;
             var texts = new string[images.Count];
             if (canRead)
             {
                 ReadImages(images, texts, lang, progress, ct);
-                bool english = lang.StartsWith("en", StringComparison.OrdinalIgnoreCase) || (track == null && LooksEnglish(texts));
+                bool english = lang.StartsWith("en", StringComparison.OrdinalIgnoreCase) || ((track == null || ShortLang(lang) == "und") && LooksEnglish(texts));
                 for (int i = 0; i < texts.Length; i++) texts[i] = Tidy(texts[i], english);
             }
             for (int i = 0; i < images.Count; i++)
@@ -165,8 +179,8 @@ namespace TextSync
                 res.HasText = false;
                 res.Problem = "Texten i bilderna gick inte att läsa. Spåret kan ha ett annat språk än det som står i filmen, eller så fungerar textigenkänningen i Windows inte.";
             }
-            Log.Info("PGS: " + path + (track != null ? " " + track : "") + ": " + res.Cues.Count + " undertexter, " + res.Info);
-            if (!res.Truncated && res.HasText && res.Cues.Count > 0)
+            Log.Info("Bildtext: " + path + (track != null ? " " + track : "") + ": " + res.Cues.Count + " undertexter, " + res.Info);
+            if (!res.Truncated && res.HasText == canRead && res.Cues.Count > 0)   // också bara tiderna sparas: det är filmen som tar tid att läsa
                 try { Directory.CreateDirectory(CacheDir); Srt.Save(cache, res.Cues); } catch (Exception ex) { Log.Info("Bildtexten kunde inte sparas i cachen: " + ex.Message); }
             return res;
         }
@@ -295,8 +309,11 @@ namespace TextSync
             s = Regex.Replace(s, @"(?<=\p{Ll})I(?=\p{Ll})", "l");                       // peopIe
             s = Regex.Replace(s, @"(?m)^_ ?(?=\S)", "- ");   // replikstreck
             s = Regex.Replace(s, @"(?m)^(-? ?\p{Lu}[\p{Lu}\d .']{2,})(?:t|[^\p{L}\d\s.,!?:;'""\-)\]]\.?)$", "$1:");   // talarnamn på egen rad: MURPHYt → MURPHY:
+            s = Regex.Replace(s, @"(?<![\p{L}\d/<:.])[\p{L}'’]*/[\p{L}/'’]*", m => Slash(m.Value));   // kursivt l: ta/ked, Al/
             if (english)
             {
+                s = Regex.Replace(s, @"(?<=\b[Ii]['’])rn\b", "m");                               // I'rn
+                s = Regex.Replace(s, @"\b([Ii]t|[Ll]et)ts\b", "$1's");                          // Itts, Letts
                 s = Regex.Replace(s, @"(?<![\p{L}\d'’])lt(?=['’ ])", "It");                      // lt's, lt was
                 s = Regex.Replace(s, @"(?<![\p{L}\d.,:$#-])1(?= (?:am|was|want|know|can|can't|could|couldn't|have|haven't|had|got|get|don't|didn't|do|did|think|thought|will|won't|would|wouldn't|should|need|love|like|just|mean|guess|said|told|see|saw|feel|hope|swear|promise|never|really|gotta)\b)", "I");
                 s = Regex.Replace(s, @"(?<=\p{Ll} )W(?=(?:ith|hat|hen|here|hy|ho|as|ere|ould|ant|e|hich)\b)", "w");                             // stort och litet w ser likadana ut
@@ -305,6 +322,18 @@ namespace TextSync
                 s = Regex.Replace(s, @"(?<=\p{L}')(?:II|Il|lI)\b", "ll");                      // I'II
             }
             return s.Trim();
+        }
+
+        static readonly HashSet<string> RealSlash = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+            "and/or", "och/eller", "he/she", "she/he", "his/her", "him/her", "he/him", "she/her", "on/off", "up/down", "in/out", "in/ut", "upp/ner", "if/when", "kr/st", "tv/pc", "his/hers", "me/you", "you/me", "us/them", "av/på", "yes/no", "ja/nej", "w/o", "w/", "c/o", "km/h", "m/s", "n/a", "a/c", "b/w" };
+
+        // Snedstreck inne i ett ord är oftast ett kursivt l. Är båda delarna egna ord (mamma/pappa) får det stå kvar.
+        static string Slash(string w)
+        {
+            var part = w.Split('/');
+            if (w.Trim('/').Length == 0 || RealSlash.Contains(w) || (part.Length == 2 && part[0].Length > 2 && part[1].Length > 2)) return w;
+            if (!w.Any(char.IsLower)) return w;
+            return w.Replace('/', 'l');
         }
     }
 }

@@ -36,7 +36,7 @@ namespace TextSync
 
         void BrowseRef()
         {
-            using (var d = new OpenFileDialog { Title = "Välj referens (film eller undertext)", Filter = "Film eller undertext|*.mkv;*.mks;*.mka;*.mp4;*.m4v;*.mov;*.avi;*.ts;*.m2ts;*.wmv;*.webm;*.mpg;*.sup;" + Srt.SubPatterns + "|Alla filer (*.*)|*.*" })
+            using (var d = new OpenFileDialog { Title = "Välj referens (film eller undertext)", Filter = "Film eller undertext|*.mkv;*.mks;*.mka;*.mp4;*.m4v;*.mov;*.avi;*.ts;*.m2ts;*.wmv;*.webm;*.mpg;*.sup;*.idx;*.sub;" + Srt.SubPatterns + "|Alla filer (*.*)|*.*" })
                 if (d.ShowDialog(this) == DialogResult.OK) LoadReference(d.FileName);
         }
 
@@ -54,6 +54,7 @@ namespace TextSync
             if (busy || !ConfirmDropAudioText()) return;
             if (TargetFromAudio) ClearResult();   // texten ur ljudet hör till den förra filmen (frågan är redan ställd)
             path = (path ?? "").Trim().Trim('"');
+            if (VobSub.IsSub(path) && File.Exists(VobSub.Partner(path))) path = VobSub.Partner(path);   // tiderna och språken står i .idx
             ShowFile(refName, path); refLoadedPath = path; playMovie = null;
             mkvPath = null; refSrtCues = null; refSup = null;
             trackCombo.Items.Clear(); trackCombo.Visible = trackLabel.Visible = false;
@@ -69,7 +70,24 @@ namespace TextSync
                 if (!video && Pgs.IsSup(path))
                 {
                     refSup = path;   // bilderna läses när man klickar Synka
-                    refInfo.Text = "Bildbaserad undertext (PGS). " + PgsNote("und");
+                    refInfoDefault = refInfo.Text = "Bildbaserad undertext (PGS). " + PgsNote("und");
+                    trackCombo.Items.Add(new PgsOption()); trackCombo.Items.Add(new PgsOption { TimesOnly = true });
+                    trackCombo.SelectedIndex = 0;
+                    trackCombo.Visible = trackLabel.Visible = true;
+                }
+                else if (!video && VobSub.IsSub(path))
+                    throw new UserMessageException("Filen " + Path.GetFileName(VobSub.Partner(path)) + " saknas. En dvd-text består av två filer med samma namn, .idx och .sub, och de ska ligga i samma mapp.");
+                else if (!video && VobSub.IsIdx(path))
+                {
+                    var dvd = VobSub.Tracks(path);
+                    if (dvd.Count == 0) throw new InvalidDataException(NoCues);
+                    if (!File.Exists(VobSub.Partner(path))) throw new UserMessageException("Filen " + Path.GetFileName(VobSub.Partner(path)) + " saknas. En dvd-text består av två filer med samma namn, .idx och .sub, och de ska ligga i samma mapp.");
+                    refSup = path;
+                    foreach (var t in dvd) { trackCombo.Items.Add(t); trackCombo.Items.Add(new PgsOption { Track = t, TimesOnly = true }); }
+                    var pick = dvd[PickTextTrack(dvd)];
+                    refInfoDefault = refInfo.Text = "Bildbaserad undertext från dvd (VobSub). " + PgsNote(pick.Language);
+                    trackCombo.SelectedItem = pick;
+                    trackCombo.Visible = trackLabel.Visible = true;
                 }
                 else if (!video && LooksLikeText(path)) // MKV börjar alltid med byte 0x1A
                 {
@@ -87,12 +105,12 @@ namespace TextSync
                     var text = subs.Where(t => t.IsText).ToList();
                     foreach (var t in text) trackCombo.Items.Add(t);
                     // ljudsynk: alltid möjlig när ljud finns. Har filmen flera ljudspår väljs ett i listan Ljudspår.
-                    // bildbaserade undertexter från Blu-ray (PGS): tiderna är exakta, och texten läses ur bilderna
-                    var pgs = subs.Where(t => t.IsPgs).ToList();
-                    foreach (var t in pgs) trackCombo.Items.Add(t);
+                    // bildbaserade undertexter från Blu-ray (PGS) och dvd (VobSub): tiderna är exakta, och texten läses ur bilderna
+                    var pgs = subs.Where(t => t.IsImage).ToList();
+                    foreach (var t in pgs) { trackCombo.Items.Add(t); trackCombo.Items.Add(new PgsOption { Track = t, TimesOnly = true }); }
                     var audio = tracks.Where(t => t.Type == 2).Select(t => new Audio.AudioStream
                     { Language = t.Language, Name = t.Name, Default = t.Default, Commentary = Audio.LooksLikeCommentary(t.Name) }).ToList();
-                    foreach (var t in text.Where(x => !x.Forced))
+                    foreach (var t in text.Concat(pgs).Where(x => !x.Forced))
                         trackCombo.Items.Add(new TextCheckOption { Track = t });
                     int firstAudio = trackCombo.Items.Count;
                     foreach (AudioMode m in new[] { AudioMode.Speech, AudioMode.Whisper, AudioMode.Combined })
@@ -114,7 +132,7 @@ namespace TextSync
                     if (text.Count == 0 && pickPgs >= 0 && !pgs[pickPgs].Forced)
                     {
                         trackCombo.SelectedItem = pgs[pickPgs];
-                        refInfo.Text = pgs.Count + (pgs.Count == 1 ? " bildbaserat textspår" : " bildbaserade textspår") + " (PGS) hittades. " + PgsNote(pgs[pickPgs].Language);
+                        refInfo.Text = pgs.Count + (pgs.Count == 1 ? " bildbaserat textspår" : " bildbaserade textspår") + " hittades. " + PgsNote(pgs[pickPgs].Language);
                     }
                     else if (text.Count == 0)
                     {
@@ -203,7 +221,7 @@ namespace TextSync
 
         static bool LooksLikeText(string path)
         {
-            if (Pgs.IsSup(path)) return false;
+            if (Pgs.IsSup(path) || VobSub.IsSub(path)) return false;
             try { using (var f = File.OpenRead(path)) { int b = f.ReadByte(); return b != 0x1A; } } catch { return false; }
         }
 
@@ -220,6 +238,7 @@ namespace TextSync
             try
             {
                 if (IsMkv(path) || Audio.IsVideo(path)) throw new InvalidDataException("Här ska undertexten som ska synkas ligga. Lägg filmen i ruta 1.");
+                if (Pgs.IsSup(path) || VobSub.IsIdx(path) || VobSub.IsSub(path)) throw new InvalidDataException("Det här är bildbaserad text. Den kan bara vara referens, så lägg den i ruta 1.");
                 // kodade tecken (&amp;) och trasiga taggar rättas alltid, redan vid inläsningen
                 int fixedEnt, fixedTags, fixedGone;
                 tgtCues = Markup.FixAll(Srt.Load(path, (int)Srt.Encodings[encCombo.SelectedIndex][0]), out fixedEnt, out fixedTags, out fixedGone);

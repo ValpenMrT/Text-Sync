@@ -45,10 +45,11 @@ src/
                    Också koder från webbsidor (<br>, <p>, <span>), ASS (\N, {\i1}) och MicroDVD ({y:i})
   Quality.cs       Besked om hur säker synken är (Bra / Kontrollera / Osäkert, svaga ställen) och avsnittsnummer i filnamn (varning för fel avsnitt)
   ConfirmDialog.cs Varningsruta med egna knapptexter ("Synka ändå" / "Avbryt")
-  Mkv.cs           Minimal Matroska-läsare: spårlista och textundertexter (SRT/ASS/WebVTT, även zlib-komprimerade), och paketen i PGS-spår
+  Mkv.cs           Minimal Matroska-läsare: spårlista och textundertexter (SRT/ASS/WebVTT, även zlib-komprimerade), och paketen i bildspår (PGS och VobSub)
   Pgs.cs           Läser bildbaserade undertexter (PGS) ur .sup-filer och MKV-paket: tider och bilder
   Ocr.cs           Text ur bilderna med Windows egen textigenkänning (Windows.Media.Ocr), rättning av vanliga läsfel, cache (cache\pgs_*.srt).
                    Saknas igenkänning blir raderna "(bildtext)" och bara tiderna används
+  VobSub.cs        Läser bildbaserade undertexter från dvd ur .idx + .sub och MKV-paket. Ger samma sorts bilder som Pgs.cs
   Casing.cs        Texter med bara stora bokstäver → vanlig skrift, med namn ur referensen och en kort lista
   Claude.cs        Frivillig hjälp av Claude genom användarens egen Claude Code (claude -p): stora bokstäver och läsfel i bildtext. Hanterar aldrig inloggningen
   UpdateCheck.cs   Hämtar vid start listan över releaser på GitHub: finns en nyare version visas bannern under rutorna för filerna i huvudfönstret,
@@ -74,7 +75,7 @@ test/
   OrigSrtDiag.cs   Separat engelsk SRT (förstörd med flit) → ljud → svensk synk, mot facit
   OrigRunDiag.cs   Kör kedjan separat SRT → ljud (Whisper) → undertext mot riktiga filer, för en film utan textspår: avsnitt, rättningar,
                    Whispers ord och raderna i ett tidsfönster
-  PgsDiag.cs       Läser ett PGS-spår i en riktig film eller .sup-fil, skriver tid och olästa bilder, och kan spara texten
+  PgsDiag.cs       Läser ett bildspår i en riktig film, .sup- eller .idx-fil, skriver tid och olästa bilder, och kan spara texten
   CaseDiag.cs      Gör om en vanlig text till versaler, rättar den och räknar rätta ord. Med "claude" sist prövas också Claude (räknas på prenumerationen)
   bin/             Byggda testprogram (skapas av build.ps1 -Test, inte i git)
 docs/              Beslut, drift, FAQ, nästa fas (next.md)

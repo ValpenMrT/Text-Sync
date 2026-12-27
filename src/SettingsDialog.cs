@@ -110,7 +110,7 @@ namespace TextSync
             t.Controls.Add(head("Hjälp av Claude (frivilligt)"));
             claudeCapsCheck = new CheckBox { Text = "Låt &Claude rätta texter med bara stora bokstäver", AutoSize = true, Checked = claudeCaps, Margin = new Padding(0, 2, 0, 0) };
             t.Controls.Add(claudeCapsCheck);
-            claudeOcrCheck = new CheckBox { Text = "Låt Claude rätta &läsfel i bildtext (PGS)", AutoSize = true, Checked = claudeOcr, Margin = new Padding(0, 2, 0, 0) };
+            claudeOcrCheck = new CheckBox { Text = "Låt Claude rätta &läsfel i bildbaserad text", AutoSize = true, Checked = claudeOcr, Margin = new Padding(0, 2, 0, 0) };
             t.Controls.Add(claudeOcrCheck);
             t.Controls.Add(note("Används genom programmet Claude Code, som du själv installerar och loggar in i. Undertexternas text skickas till Anthropic, aldrig filmen eller filnamn, " +
                 "och användningen räknas på ditt eget Claude-konto. Utan Claude rättar Text Sync stora bokstäver med egna regler, och läsfelen är få."));
