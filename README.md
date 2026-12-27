@@ -13,7 +13,7 @@ Text Sync får en undertext som inte går i takt med filmen, till exempel en sve
 2. Klicka **Synka**. Står det **✔ Bra** ovanför listan gick det bra. Titta ändå på några rader: den engelska texten bredvid ska betyda samma sak som den svenska. Klicka på **▶** på en rad för att se och höra stället i filmen.
 3. Klicka **Spara SRT…**. Filen sparas som `Filmnamn.sv.srt` bredvid filmen, så hittar VLC, Plex och Kodi den automatiskt.
 
-Har filmen ingen engelsk text kan Text Sync synka mot filmens ljud i stället. Första gången frågar programmet om det får hämta gratisverktyg som behövs för det. Utan NVIDIA-grafikkort tar det längre tid.
+Filmens engelska text får också vara bildbaserad (PGS, från Blu-ray). Har filmen ingen engelsk text alls kan Text Sync synka mot filmens ljud i stället. Första gången frågar programmet om det får hämta gratisverktyg som behövs för det. Utan NVIDIA-grafikkort tar det längre tid.
 
 En hel säsong: klicka **Hel säsong…** och dra in mappen. Blir det inte bra tar **Återställ…** bort det som sparades.
 

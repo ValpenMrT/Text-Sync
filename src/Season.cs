@@ -147,7 +147,7 @@ namespace TextSync
         // unused = filer som inte användes, i samma ordning som de kom in. Programmets egna filer (regel 1) räknas inte dit.
         //
         // Regler:
-        // 1. Hoppas över: filer i en mapp som heter "Text Sync original", undertexter vars namn innehåller ".whisper."
+        // 1. Hoppas över: filer i en mapp som heter "Text Sync original", undertexter vars namn innehåller ".whisper." eller ".bildtext."
         //    (programmets egna igenkända texter) och ".synkad.srt"-filer som mål när en annan kandidat finns.
         //    Filmer vars namn slutar med " (Text Sync)" (programmets egna MKV-kopior) hoppas över om en annan film
         //    med samma avsnitt (eller samma namn utan tillägget) finns.
@@ -186,7 +186,7 @@ namespace TextSync
                 if (InBackupFolder(f)) { own.Add(f); continue; }
                 if (IsSub(f))
                 {
-                    if (FileName(f).IndexOf(".whisper.", StringComparison.OrdinalIgnoreCase) >= 0) own.Add(f);
+                    if (System.Text.RegularExpressions.Regex.IsMatch(FileName(f), @"\.(whisper|bildtext)\d*\.", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) own.Add(f);
                     else srts.Add(f);
                 }
                 else if (IsFilm(f)) filmPaths.Add(f);

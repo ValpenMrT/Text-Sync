@@ -319,21 +319,21 @@ namespace TextSync
             if (transcript == null || transcript.Count == 0) return;
             string lang = transcriptLang.Length > 0 ? transcriptLang : "und";
             string dir = Path.GetDirectoryName(mkvPath ?? tgtLoadedPath);
-            string name = Path.GetFileNameWithoutExtension(mkvPath ?? tgtLoadedPath) + ".whisper." + lang + ".srt";   // eget namn: skriver aldrig över en riktig undertext
-            using (var d = new SaveFileDialog { Title = "Spara igenkänd text (automatisk textning)", Filter = "SRT-undertext (*.srt)|*.srt", FileName = name, InitialDirectory = dir })
+            string name = Path.GetFileNameWithoutExtension(mkvPath ?? tgtLoadedPath) + "." + transcriptTag + "." + lang + ".srt";   // eget namn: skriver aldrig över en riktig undertext
+            using (var d = new SaveFileDialog { Title = transcriptTag == "bildtext" ? "Spara text läst ur bilder" : "Spara igenkänd text (automatisk textning)", Filter = "SRT-undertext (*.srt)|*.srt", FileName = name, InitialDirectory = dir })
             {
                 // skriver aldrig över en fil (ägarens svar 2026-11-13)
                 for (int n = 2; File.Exists(Path.Combine(dir, d.FileName)) && n < 1000; n++)
-                    d.FileName = Path.GetFileNameWithoutExtension(mkvPath ?? tgtLoadedPath) + ".whisper" + n + "." + lang + ".srt";
+                    d.FileName = Path.GetFileNameWithoutExtension(mkvPath ?? tgtLoadedPath) + "." + transcriptTag + n + "." + lang + ".srt";
                 if (!AskNewFile(d)) return;
                 try
                 {
                     // utan "(tal)"-rader; bara det Whisper faktiskt hörde
                     SaveWithBackup(d.FileName, tgtLoadedPath, transcript);
                     lastOutput = d.FileName;
-                    SetStatus("✔ Igenkänd text sparad: " + Path.GetFileName(d.FileName) + " (automatisk – kan innehålla fel).", true);
+                    SetStatus("✔ " + (transcriptTag == "bildtext" ? "Text läst ur bilder" : "Igenkänd text") + " sparad: " + Path.GetFileName(d.FileName) + " (automatisk – kan innehålla fel).", true);
                     openLink.Visible = true;
-                    Log.Info("Sparade Whisper-text: " + d.FileName);
+                    Log.Info("Sparade " + transcriptTag + "-text: " + d.FileName);
                 }
                 catch (Exception ex)
                 {

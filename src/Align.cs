@@ -135,17 +135,42 @@ namespace TextSync
                 {
                     bool same = true;
                     for (int k = 0; k < mv.Texts.Length && same; k++)
-                        same = synced[i + k].OrigStart == mv.OrigStarts[k] && (synced[i + k].Text == mv.Texts[k] || (plain && synced[i + k].Text == Markup.Strip(mv.Texts[k])));
+                        same = synced[i + k].OrigStart == mv.OrigStarts[k] && (SameText(synced[i + k].Text, mv.Texts[k]) || (plain && SameText(synced[i + k].Text, Markup.Strip(mv.Texts[k]))));
                     if (same) first = i;
                 }
                 if (first < 0) continue;
+                // är stora bokstäver rättade sedan jämförelsen får de nya raderna samma skiftläge som raderna har nu
+                string now = string.Concat(Enumerable.Range(0, mv.Texts.Length).Select(k => synced[first + k].Text)), was = string.Concat(mv.Texts);
+                var newTexts = mv.NewCues.Select(c => c.Text).ToList();
+                if (now != was && !(plain && now == Markup.Strip(was)) && !CopyCase(now, newTexts)) continue;
                 res.Add(new AlignProposal
                 {
                     IsMove = true, First = first, Count = mv.Texts.Length, Refs = mv.Refs, Key = "V|" + mv.OrigStarts[0] + "|" + string.Join("|", mv.Texts),
-                    NewCues = mv.NewCues.Select(c => new Cue(c.Start + extraMs, c.End + extraMs, c.Text) { OrigStart = c.OrigStart }).ToList()
+                    NewCues = mv.NewCues.Select((c, i) => new Cue(c.Start + extraMs, c.End + extraMs, newTexts[i]) { OrigStart = c.OrigStart }).ToList()
                 });
             }
             return res;
+        }
+
+        static bool SameText(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+
+        // Ger bokstäverna i to samma skiftläge som i from (samma bokstäver i samma ordning, taggar räknas inte). false = bokstäverna skiljer sig.
+        internal static bool CopyCase(string from, List<string> to)
+        {
+            var src = Markup.Strip(from).Where(char.IsLetter).ToArray(); int n = 0;
+            for (int t = 0; t < to.Count; t++)
+            {
+                var c = to[t].ToCharArray(); bool tag = false;
+                for (int i = 0; i < c.Length; i++)
+                {
+                    if (c[i] == '<') tag = true; else if (c[i] == '>') tag = false;
+                    if (tag || !char.IsLetter(c[i])) continue;
+                    if (n >= src.Length || char.ToUpperInvariant(src[n]) != char.ToUpperInvariant(c[i])) return false;
+                    c[i] = src[n++];
+                }
+                to[t] = new string(c);
+            }
+            return n == src.Length;
         }
 
         // Förslagen om flytt går före förslag som bara bygger på tider och berör samma rader

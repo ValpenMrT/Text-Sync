@@ -75,6 +75,7 @@ namespace TextSync
         Label gpuLabel; ComboBox gpuCombo; List<int> gpuDevices; bool gpuFilling, gpuPending;
         // ljudspår för ljudsynk och Whisper (visas bara när filmen har mer än ett ljudspår)
         Label audioLabel; ComboBox audioCombo; bool audioFilling;
+        string transcriptTag = "whisper";   // märket i filnamnet när texten sparas: whisper, eller bildtext när den är läst ur bilder (PGS)
         List<Cue> transcript; string transcriptLang = ""; // Whisper-text från senaste ljudsynk
         List<Cue> origSynced; OrigSrtOption origUsed; string origLang = "";    // originaltexten (t.ex. engelska) efter synk mot ljudet
         LinkLabel saveTextBtn;
@@ -123,6 +124,11 @@ namespace TextSync
 
         string mkvPath;                // referens-MKV (filen hålls inte öppen)
         List<Cue> refSrtCues;          // om referensen är en SRT
+        string refSup;                 // om referensen är en .sup-fil (bildbaserad undertext)
+        bool refHasText = true;        // false = bara tiderna i bildtexten gick att läsa
+        LinkLabel capsLink;            // ruta 2: "Rätta stora bokstäver…", och efter rättningen "Spara texten utan synk…"
+        List<Cue> capsBefore;          // texten i ruta 2 före rättningen, för Ångra före synken
+        bool capsFixed;                // texten i ruta 2 är rättad och kan sparas utan synk
         List<Cue> tgtCues;
         List<Cue> refCuesUsed;         // referens som användes vid senaste synk
         SyncResult result;
@@ -191,7 +197,7 @@ namespace TextSync
             KeyPreview = true;
             KeyDown += (s, e) =>
             {
-                if (e.Control && e.KeyCode == Keys.Z && !(ActiveControl is TextBoxBase) && !(ActiveControl is NumericUpDown) && undo.Count > 0)
+                if (e.Control && e.KeyCode == Keys.Z && !(ActiveControl is TextBoxBase) && !(ActiveControl is NumericUpDown) && (undo.Count > 0 || (result == null && capsBefore != null)))
                 { UndoChange(); e.Handled = true; }
                 else if (e.KeyCode == Keys.F3 && synced != null) { NextUnmatched(); e.Handled = true; }
                 else if (e.Control && e.KeyCode == Keys.F) { searchBox.Focus(); searchBox.SelectAll(); e.Handled = true; e.SuppressKeyPress = true; }
@@ -279,6 +285,10 @@ namespace TextSync
             var tinfo = MakeRows();
             tinfo.Controls.Add(new Label { Text = "&Teckenkodning:", AutoSize = true, Margin = new Padding(0, 7, 6, 0) }, 0, 0);
             tinfo.Controls.Add(encCombo, 1, 0);
+            // visas bara när texten är skriven med stora bokstäver
+            capsLink = new HandLink { AutoSize = true, Margin = new Padding(0, 6, 0, 0), Visible = false, LinkColor = Accent };
+            capsLink.LinkClicked += async (s, e) => { if (busy) return; if (CapsPending()) await FixCaps(null); else if (capsFixed) SaveUnsynced(); };
+            tinfo.Controls.Add(capsLink, 0, 1); tinfo.SetColumnSpan(capsLink, 2);
             var tgtCard = MakeCard("2.  Undertext att synka (" + Srt.FormatList + " som inte går i takt)", tgtName, tgtBtn, tgtInfo, tinfo, BrowseTarget, LoadTarget);
 
             // rutorna delar bredden lika och blir lika höga
@@ -632,13 +642,14 @@ namespace TextSync
             var miResync = new ToolStripMenuItem("Synka om markerade rader", null, (s, e) => ResyncSelected()) { ShortcutKeyDisplayString = "Ctrl+R" };
             var miAdd = new ToolStripMenuItem("Lägg till rad…", null, (s, e) => AddRow()) { ShortcutKeyDisplayString = "Insert" };
             var miDel = new ToolStripMenuItem("Ta bort markerade rader", null, (s, e) => DeleteSelected()) { ShortcutKeyDisplayString = "Delete" };
+            var miCaps = new ToolStripMenuItem("Rätta stora bokstäver", null, async (s, e) => await FixCaps(SelectedCues()));
             var miNext = new ToolStripMenuItem("Gå till nästa röda rad", null, (s, e) => NextUnmatched()) { ShortcutKeyDisplayString = "F3" };
             var miUndo = new ToolStripMenuItem("Ångra", null, (s, e) => UndoChange()) { ShortcutKeyDisplayString = "Ctrl+Z" };
             var miAccept = new ToolStripMenuItem("Godkänn förslaget", null, (s, e) => AcceptProposals(SelectedProposals()));
             var miReject = new ToolStripMenuItem("Avvisa förslaget", null, (s, e) => RejectProposals(SelectedProposals()));
             var miAcceptAll = new ToolStripMenuItem("Godkänn alla förslag", null, (s, e) => AcceptProposals(proposals));
             var propSep = new ToolStripSeparator();
-            menu.Items.AddRange(new ToolStripItem[] { miPlay, new ToolStripSeparator(), miEdit, miSplit, miAdd, miDel, miResync, new ToolStripSeparator(), miNext, miUndo, propSep, miAccept, miReject, miAcceptAll });
+            menu.Items.AddRange(new ToolStripItem[] { miPlay, new ToolStripSeparator(), miEdit, miSplit, miAdd, miDel, miResync, miCaps, new ToolStripSeparator(), miNext, miUndo, propSep, miAccept, miReject, miAcceptAll });
             menu.Opening += (s, e) =>
             {
                 if (synced == null || busy) { e.Cancel = true; return; }
@@ -653,7 +664,10 @@ namespace TextSync
                 miDel.Text = n > 1 ? "Ta bort " + n + " markerade rader" : "Ta bort markerad rad";
                 // synka om: mot en text följer radindelningen med, mot ljud flyttas bara tiderna
                 miResync.Enabled = n > 0;
-                miResync.Text = (n > 1 ? "Synka om " + n + " markerade rader" : "Synka om markerad rad") + (refIsText ? ", med radindelning som referensen" : "");
+                miResync.Text = (n > 1 ? "Synka om " + n + " markerade rader" : "Synka om markerad rad") + (refIsText && refHasText ? ", med radindelning som referensen" : "");
+                int nCaps = SelectedCues().Count(i => Casing.IsCaps(result.Output[i].Text));
+                miCaps.Visible = nCaps > 0;
+                miCaps.Text = "Rätta stora bokstäver" + (nCaps > 1 ? " på " + nCaps + " markerade rader" : " på markerad rad");
                 miNext.Enabled = rowMatched != null && rowMatched.Any(m => !m);
                 miUndo.Enabled = undo.Count > 0;
                 int np = SelectedProposals().Count;
@@ -872,7 +886,7 @@ namespace TextSync
         void OpenSettings()
         {
             if (busy) return;
-            using (var d = new SettingsDialog(themeIndex, !HC, fpsCheck.Checked, hiCheck.Checked, plainCheck.Checked, Srt.SaveFormat, meaningCheck.Checked, autoAccept, useParakeet))
+            using (var d = new SettingsDialog(themeIndex, !HC, fpsCheck.Checked, hiCheck.Checked, plainCheck.Checked, Srt.SaveFormat, meaningCheck.Checked, autoAccept, useParakeet, ClaudeCode.ForCaps, ClaudeCode.ForOcr))
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 if (d.SrtFormat != Srt.SaveFormat)
@@ -894,6 +908,12 @@ namespace TextSync
                 hiCheck.Checked = d.RemoveHi;
                 plainCheck.Checked = d.StripFormatting;
                 meaningCheck.Checked = d.CompareMeaning;
+                if (d.ClaudeCaps != ClaudeCode.ForCaps || d.ClaudeOcr != ClaudeCode.ForOcr)
+                {
+                    ClaudeCode.ForCaps = d.ClaudeCaps; ClaudeCode.ForOcr = d.ClaudeOcr;
+                    Log.Info("Hjälp av Claude: stora bokstäver " + (d.ClaudeCaps ? "på" : "av") + ", läsfel i bildtext " + (d.ClaudeOcr ? "på" : "av"));
+                    UpdateOptInfo();
+                }
                 if (d.UseParakeet != useParakeet)
                 {
                     useParakeet = d.UseParakeet;
@@ -915,7 +935,7 @@ namespace TextSync
                         RefreshPreview();
                         if (AutoAccept() == null)
                             SetStatus(!autoAccept ? "Förslag om radindelning godkänns inte längre automatiskt. Det som redan är gjort står kvar (Ctrl+Z ångrar)."
-                                : refIsText ? "Det finns inga förslag om radindelning att godkänna i den här texten."
+                                : refIsText && refHasText ? "Det finns inga förslag om radindelning att godkänna i den här texten."
                                 : "Förslag om radindelning görs bara mot text, inte mot ljud.", false);
                     }
                 }
@@ -944,6 +964,8 @@ namespace TextSync
             if (!fpsCheck.Checked) parts.Add("bildfrekvensfel upptäcks inte");
             if (meaningCheck != null && meaningCheck.Checked) parts.Add("radernas betydelse jämförs");
             if (autoAccept) parts.Add("radindelning som referensen godkänns automatiskt");
+            if (ClaudeCode.ForCaps || ClaudeCode.ForOcr)
+                parts.Add("Claude hjälper till med " + (ClaudeCode.ForCaps && ClaudeCode.ForOcr ? "stora bokstäver och läsfel i bildtext" : ClaudeCode.ForCaps ? "stora bokstäver" : "läsfel i bildtext"));
             if (useParakeet) parts.Add("text ur ljudet görs med Parakeet");
             if (Srt.SaveFormat == Srt.FormatUtf8) parts.Add("SRT sparas som UTF-8 utan BOM");
             if (Srt.SaveFormat == Srt.FormatLegacy) parts.Add("SRT sparas för mycket gamla spelare");
@@ -1343,6 +1365,17 @@ namespace TextSync
             if (busy || files == null || files.Length == 0) return;
             // startas efter att dra-och-släpp är klart, så att Utforskaren inte står låst medan fönstret är öppet
             if (LooksLikeSeason(files)) { BeginInvoke(new Action(() => OpenSeason(files))); return; }
+            // en .sup-fil (bildtext) och en undertext: bildtexten är alltid referensen
+            var sup = files.Where(f => !Directory.Exists(f) && Path.GetExtension(f).ToLowerInvariant() == ".sup").ToList();
+            if (sup.Count > 0 && !files.Any(f => IsMkv(f) || Audio.IsVideo(f)))
+            {
+                LoadReference(sup[0]);
+                var other = files.FirstOrDefault(IsSubFile);
+                if (other != null) LoadTarget(other);
+                if (files.Length > (other != null ? 2 : 1)) { statusLabel.Text = "Bara två filer används: " + Path.GetFileName(sup[0]) + (other != null ? " och " + Path.GetFileName(other) : "") + "."; statusLabel.ForeColor = ErrColor; }
+                if (autoSync && syncBtn.Enabled && other != null) BeginInvoke(new Action(async () => await DoSync()));
+                return;
+            }
             string rf, tf, of, note;
             // filmen ligger redan i ruta 1 och bara SRT-filer dras in: behåll filmen, den andra SRT:n blir originaltext
             bool keepFilm = mkvPath != null && !files.Any(f => IsMkv(f) || Audio.IsVideo(f)) && files.Count(IsSubFile) >= 2;
@@ -1402,16 +1435,17 @@ namespace TextSync
         void UpdateButtons()
         {
             if (syncBtn == null) return;
-            bool haveRef = refSrtCues != null || (mkvPath != null && trackCombo.SelectedItem != null);
+            bool haveRef = refSrtCues != null || refSup != null || (mkvPath != null && trackCombo.SelectedItem != null);
             // medan programmet arbetar är knappen som startade arbetet Avbryt (Synka om inget annat är sagt)
             var owner = busyBtn ?? syncBtn;
             // texten ur ljudet är redan i takt med filmen: en synk av den skulle bara kasta rättningarna i listan
             syncBtn.Enabled = busy ? owner == syncBtn && !cancelling : haveRef && tgtCues != null && !TargetFromAudio;
             saveBtn.Enabled = !busy && synced != null;
             muxBtn.Enabled = busy ? owner == muxBtn && !cancelling : synced != null;
-            foreach (Control c in new Control[] { refBtn, tgtBtn, trackCombo, modeCombo, settingsBtn, seasonBtn, extraNum, langBox, encCombo, gpuCombo, audioCombo, origLink, createLink })
+            foreach (Control c in new Control[] { refBtn, tgtBtn, trackCombo, modeCombo, settingsBtn, seasonBtn, extraNum, langBox, encCombo, gpuCombo, audioCombo, origLink, createLink, capsLink })
                 if (c != null) c.Enabled = !busy;
             gpuCombo.Enabled = !busy && !gpuPending;
+            UpdateCapsLink();
         }
 
         void SetBusy(bool b, string status)
@@ -1529,6 +1563,9 @@ namespace TextSync
                 "Där väljer du också ljust eller mörkt utseende. \"Jämför också vad raderna betyder\" parar ihop raderna med referenstexten efter betydelse och flyttar rader som ligger fel. Det är nytt, så kontrollera resultatet: flyttade rader är märkta ⇄, rutan Betydelse i resultatet säger om det blev bättre, och länken ovanför listan växlar mellan den vanliga synken och synken med jämförelsen. Det du ser är det som sparas. Har referensen delat replikerna på raderna på ett annat sätt föreslår programmet samma indelning (blå rader märkta \"Flytta?\").\n\n" +
                 "Kodade tecken som &amp; i texten görs alltid om till riktiga tecken (&), och trasig formatering som <i> utan avslut lagas. Sådana rader är märkta ✎ i listan: håll muspekaren över raden för att se vad som stod i filen. " +
                 "Visar din TV <i> som text? Kryssa i \"Ta bort kursiv och annan formatering\" i Inställningar. Kryssar du ur rutan kommer formateringen tillbaka.\n\n" +
+                "Har filmen bara bildbaserad text (PGS, från Blu-ray) läser programmet texten ur bilderna med Windows egen textigenkänning. Går det inte används bara tiderna, och synken fungerar ändå.\n\n" +
+                "Är texten skriven med bara STORA BOKSTÄVER: klicka \"Rätta stora bokstäver…\" i ruta 2, helst efter synken, så hämtas namnen ur referensen. " +
+                "I Inställningar kan du låta Claude göra det noggrannare med din egen prenumeration. Det är frivilligt.\n\n" +
                 "Hel säsong (knappen Hel säsong… uppe till höger, eller dra in en mapp): alla avsnitt synkas i kö och varje undertext sparas bredvid sitt avsnitt. " +
                 "Lägg in i MKV… i det fönstret lägger in de sparade undertexterna i en kopia av varje film. Där väljer du också om osäkra avsnitt ska sparas. Återställ… i det fönstret tar bort undertexterna som säsongssynken sparade. Filer som fanns före skrivs aldrig över. Det går även efter att programmet har stängts.\n\n" +
                 "Har du ingen undertext alls: dra in filmen och klicka \"Skapa text ur ljudet (film utan text)…\". Programmet skriver ner vad som sägs på filmens språk. Läs igenom texten, rätta med dubbelklick och spara med Spara SRT…. Programmet översätter inte. " +

@@ -32,11 +32,13 @@ namespace TextSync
                     || Codec == "S_TEXT/SSA" || Codec == "S_TEXT/WEBVTT" || Codec == "S_ASS" || Codec == "S_SSA";
             }
         }
+        // Bildbaserad undertext från Blu-ray: läses med textigenkänning (Pgs.cs och Ocr.cs)
+        public bool IsPgs { get { return Codec == "S_HDMV/PGS"; } }
         public bool IsAss { get { return Codec.Contains("ASS") || Codec.Contains("SSA"); } }
 
         public override string ToString()
         {
-            string fmt = Codec.Replace("S_TEXT/", "").Replace("UTF8", "SRT");
+            string fmt = Codec.Replace("S_TEXT/", "").Replace("UTF8", "SRT").Replace("S_HDMV/PGS", "PGS, bilder");
             string s = "Spår " + Number + ": " + LanguageName(Language);
             if (Name.Length > 0) s += " – " + Name;
             s += " (" + fmt + ")";
@@ -243,6 +245,16 @@ namespace TextSync
         }
 
         // ---------- läs undertexter
+        List<PgsPacket> raw;   // sätts medan ett bildspår läses: blocken sparas som de är
+
+        // Bildspår (PGS): blocken med sina tider, i tidsordning
+        public List<PgsPacket> ReadPackets(MkvTrack track, Action<int> progress, Func<bool> cancel)
+        {
+            raw = new List<PgsPacket>();
+            try { ReadSubtitles(track, progress, cancel); return raw.OrderBy(p => p.Time).ToList(); }
+            finally { raw = null; }
+        }
+
         public List<Cue> ReadSubtitles(MkvTrack track, Action<int> progress, Func<bool> cancel)
         {
             var cues = new List<Cue>();
@@ -335,6 +347,11 @@ namespace TextSync
             if (size - hdr <= 0) return;
             byte[] data = ReadBytes(size - hdr);
             data = Decode(track, data);
+            if (raw != null)
+            {
+                raw.Add(new PgsPacket(((double)clusterTc + rel) * toMs, dur > 0 ? dur * toMs : -1, data));
+                return;
+            }
             string txt = Encoding.UTF8.GetString(data).TrimEnd('\0');
             if (track.IsAss) txt = AssToText(txt);
             double start = ((double)clusterTc + rel) * toMs;

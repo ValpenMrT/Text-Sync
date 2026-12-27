@@ -59,6 +59,8 @@ namespace TextSync
                 bool truncated = false;
                 string audioInfo = null;
                 transcript = null; origSynced = null; origUsed = null; saveTextBtn.Visible = false;
+                bool hasText = true; string pgsNote = null;   // bildtext där bara tiderna gick att läsa har ingen text att jämföra med
+                transcriptTag = "whisper";
                 // Whisper behöver veta vilket grafikkort som gäller: vänta på sökningen om den inte är klar (oftast är den det)
                 if (gpuCombo.Visible && gpuDevices == null)
                 {
@@ -128,6 +130,23 @@ namespace TextSync
                     transcript = ar.Transcript; transcriptLang = ar.Language;
                     if (refc.Count < 5) throw new InvalidDataException("Det gick nästan inte att hitta något tal i ljudet. Prova en annan metod i listan Referens, eller en undertextfil som referens.");
                 }
+                else if (refc == null && (refSup != null || (trackCombo.SelectedItem is MkvTrack && ((MkvTrack)trackCombo.SelectedItem).IsPgs)))
+                {
+                    // bildbaserad undertext (PGS): tiderna ur filen, texten läses ur bilderna om Windows kan det
+                    string path = refSup ?? mkvPath; var track = refSup != null ? null : (MkvTrack)trackCombo.SelectedItem;
+                    bool ai = ClaudeCode.ForOcr;
+                    var pt = await Task.Run(() => Ocr.Read(path, track, (p, s) => { token.ThrowIfCancellationRequested(); Progress(p, s); }, token, ai));
+                    refc = pt.HasText ? Markup.FixAll(pt.Cues) : pt.Cues; truncated = pt.Truncated; hasText = pt.HasText;
+                    if (refc.Count < 5) throw new InvalidDataException("Bildtexten innehåller nästan inga repliker (" + refc.Count + "). Välj ett annat spår.");
+                    if (!truncated && !warned && !ConfirmWrongFile(new List<string> { EpisodeId.LengthMismatch(refc, tgt, track != null ? "filmens text" : "referensen") })) { finalStatus = "Avbrutet."; return; }
+                    audioInfo = pt.Info;
+                    if (!hasText) pgsNote = "Bara tiderna i bildtexten användes, och det räcker för synken. " + pt.Problem;
+                    else if (!truncated)
+                    {
+                        transcript = refc.Where(c => c.Text != Ocr.Placeholder).ToList(); transcriptTag = "bildtext";
+                        transcriptLang = track != null ? Ocr.ShortLang(track.Language) : Ocr.LooksEnglish(refc.Select(c => c.Text)) ? "en" : "";
+                    }
+                }
                 else if (refc == null)
                 {
                     var tco = trackCombo.SelectedItem as TextCheckOption;
@@ -173,7 +192,7 @@ namespace TextSync
                 // Betydelsejämförelsen (Inställningar): bara mot riktig text, inte mot ljud eller Whispers egen text.
                 // Verktygen hämtas vid behov. Går något fel står det i resultatet, och synken är kvar som den var.
                 // Avbryt under nedladdningen eller jämförelsen hoppar över jämförelsen: synken är redan klar och visas.
-                if (meaningCheck.Checked && aopt == null)
+                if (meaningCheck.Checked && aopt == null && hasText)
                 {
                     try
                     {
@@ -189,11 +208,12 @@ namespace TextSync
                         Log.Info("Betydelsejämförelsen avbröts, synken visas som den var");
                     }
                 }
+                if (pgsNote != null) r.Notes.Insert(0, pgsNote);
                 if (truncated) r.Notes.Insert(0, "MKV-filen verkar vara ofullständig – bara en del av referensen kunde läsas.");
                 if (audioInfo != null) r.FpsText = (r.FpsText.Length > 0 ? r.FpsText + " · " : "") + "Referens: " + audioInfo;
-                saveTextBtn.Text = origSynced != null ? "Spara synkad originaltext…" : "Spara igenkänd text…";
+                saveTextBtn.Text = origSynced != null ? "Spara synkad originaltext…" : transcriptTag == "bildtext" ? "Spara bildtexten som SRT…" : "Spara igenkänd text…";
                 saveTextBtn.Visible = transcript != null || origSynced != null;
-                refCuesUsed = refc;
+                refCuesUsed = refc; refHasText = hasText;
                 // raderna kan bara matchas mot riktig text: textspår, SRT eller originaltext, inte ljudet
                 refIsText = mkvPath == null || !(trackCombo.SelectedItem is AudioRefOption);
                 rejected.Clear();
@@ -449,6 +469,8 @@ namespace TextSync
                 for (int i = 0; i < synced.Count; i++) if (!rowMatched[i]) weakStops.Add(i);
             weakStops.Sort();
 
+            UpdateCapsLink();
+
             // 2) referensrader som inte redan står bredvid en synkad rad får en egen grå rad i tidsordning,
             //    så att listan visar alla rader i båda texterna. "(tal)" från taldetekteringen är ingen text och visas inte.
             var extraRef = refc.Where(r => !shownRef.Contains(r) && r.Text != "(tal)").OrderBy(r => r.Start).ToList();
@@ -456,7 +478,7 @@ namespace TextSync
 
             // 3) förslag på att slå ihop eller dela rader så att de följer referensens radindelning
             //    (med inställningen "Godkänn förslag om radindelning automatiskt" räknas de alltid, så att de finns kvar som förslag efter Ctrl+Z)
-            proposals = refIsText && (proposeCheck.Checked || autoAccept) ? LineAligner.Propose(synced, refc).Where(p => !rejected.Contains(p.Key)).ToList() : new List<AlignProposal>();
+            proposals = refIsText && refHasText && (proposeCheck.Checked || autoAccept) ? LineAligner.Propose(synced, refc).Where(p => !rejected.Contains(p.Key)).ToList() : new List<AlignProposal>();
             // förslag från betydelsejämförelsen om att flytta repliker mellan rader. De visas även när rutan för radindelning inte är ikryssad,
             // och går före förslagen som bara bygger på tider. Raderna känns igen på tid före synk och text.
             if (refIsText && result.Meaning != null && result.Meaning.Moves.Count > 0)
@@ -570,7 +592,7 @@ namespace TextSync
             else if (view == ViewOnlyGrey) viewInfo.Text = "Inga rader finns bara i referensen. Välj Alla rader i Visa för att se listan.";
             else if (view == ViewFixed) viewInfo.Text = "Inga rader rättades vid inläsningen. Välj Alla rader i Visa för att se listan.";
             else if (view == ViewMoved) viewInfo.Text = (meaningCheck.Checked ? "Betydelsejämförelsen flyttade inga rader." : "Betydelsejämförelsen är avstängd i Inställningar.") + " Välj Alla rader i Visa för att se listan.";
-            else if (view == ViewProposals) viewInfo.Text = "Inga förslag" + (refIsText ? "" : " (görs bara mot text, inte mot ljud)") + ". Välj Alla rader i Visa.";
+            else if (view == ViewProposals) viewInfo.Text = "Inga förslag" + (refIsText && refHasText ? "" : " (görs bara mot text, inte mot ljud eller bildtext som inte gick att läsa)") + ". Välj Alla rader i Visa.";
             else viewInfo.Text = "Inga rader att visa. Välj Alla rader i Visa.";
             list.BeginUpdate();
             list.Items.Clear();

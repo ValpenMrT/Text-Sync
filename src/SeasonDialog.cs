@@ -91,7 +91,7 @@ namespace TextSync
             top.Controls.Add(new Label { Text = "&Referens:", AutoSize = true, Margin = new Padding(14, 9, 6, 0) });
             refCombo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 380, Margin = new Padding(0, 5, 0, 0), AccessibleName = "Referens för varje avsnitt" };
             refCombo.Items.AddRange(new object[] {
-                "Automatiskt – filmens textspår, annars filmens ljud",
+                "Automatiskt – filmens text, annars filmens ljud",
                 "Filmens ljud A – taldetektering (snabb)",
                 "Filmens ljud A+B – med Whisper (säkrast mot ljud)" });
             int rm; if (!int.TryParse(Tools.GetSetting("seasonref", "0"), out rm) || rm < 0 || rm > 2) rm = 0;

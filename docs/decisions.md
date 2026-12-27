@@ -2,6 +2,20 @@
 
 Nyast först.
 
+## 2026-12-27 – 2.4.35: Bildtext (PGS) som referens, rättning av stora bokstäver, och frivillig hjälp av Claude
+- **Område:** synk / GUI / data
+- **Önskemål (ägaren):** läsa PGS-texter för att synka mot svensk text, kunna ta hjälp av Claude med en egen prenumeration om det behövs, och göra om texter med bara stora bokstäver. Prenumerationen ska vara frivillig och bara ge vissa extra funktioner. Saknas textigenkänning i Windows ska användaren få veta vad som krävs.
+- **Beslut:**
+  - **PGS** läses ur MKV och `.sup` med egen kod (`Pgs.cs`). Texten läses med Windows egen textigenkänning (`Windows.Media.Ocr`, Windows 10 och 11): inget att ladda ner och inget lämnar datorn. Saknas den förklaras vad som behövs, och synken görs med bara tiderna. Ordningen för referensen är textspår, bildtext, ljud, också i Hel säsong.
+  - **Stora bokstäver** rättas med egna regler (`Casing.cs`). Namnen hämtas ur referensen, så rättningen blir bäst efter synken. Den går att ångra.
+  - **Claude** används genom användarens egen, oförändrade Claude Code (`claude -p`), för att Anthropics villkor inte tillåter att andra program erbjuder inloggning med claude.ai. Text Sync hanterar inga inloggningsuppgifter. Två val, båda av från början. Inga verktyg är tillåtna i frågorna, och svar som ändrar annat än de ska används inte.
+  - **Synken görs inte av Claude.** Betydelsejämförelsen på datorn gör redan det arbetet.
+- **Provat:** två Blu-ray-filmer med engelska och svenska PGS-spår. Av 3 492 engelska bilder gick 4 inte att läsa. Den svenska texten flyttades med flit (förskjutning, annan bildfrekvens och ett klipp) och synkades tillbaka: i den ena filmen låg alla rader inom 0,3 s, i den andra 92–98 %, där spåren på skivan själva skiljer sig med upp till 0,3 s. Resultatet blev detsamma med bara tiderna. Stora bokstäver: 97–98 % av orden rätt med egna regler och 98 % med Claude (mätt på 260 rader, där de egna reglerna fick 97 %; en del av avvikelserna är facits eget skrivsätt, till exempel Ok i stället för OK).
+- **Inte provat:** en dator utan textigenkänning, installationen av Claude Code från knappen, och Windows 10.
+- **Kvar:** VobSub (dvd) går inte att läsa. Hel säsong rättar inte stora bokstäver.
+- **Product-check (oberoende granskning):** inget blockerande. Åtta brister rättades före släppet: en bild som inte går att läsa stoppar inte längre hela läsningen, ett svar från Claude i fel form sparas inte som lyckat, rättningen före synken går att ångra, Spara texten utan synk följer Inställningar, förslagen Flytta? finns kvar efter rättningen, filer med `.bildtext.` tas inte som undertext i Hel säsong, Avbryt fungerar också medan Claude Code kontrolleras, och texten läses om när ett nytt språk har installerats i Windows. Ingen kontroll på Windows 7, 8.1 eller 10.
+- **Test:** 323 av 323 kontroller (13 nya).
+
 ## 2026-11-19 – 2.4.34: Parakeet packas upp med egen kod, inte med tar.exe
 - **Område:** drift / verktyg / GUI
 - **Vad som hände (en vän, via ägaren):** synk med Parakeet stannade med "Verktyget kunde inte packas upp. Det kan vara för lite ledigt utrymme på disken." tre gånger i rad i 2.4.26. I loggen stod `tar.exe: Error opening archive: Can't initialize filter; unable to run program "bzip2 -d"`.

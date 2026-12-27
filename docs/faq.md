@@ -30,7 +30,7 @@ Efteråt står ett besked på varje rad:
 - **✖ Osäkert – inte sparad:** texten verkar inte passa filmen, så ingenting sparades för det avsnittet. Byt undertext och klicka **Synka resten**. Vill du att osäkra avsnitt sparas ändå kryssar du i **Spara även osäkra avsnitt** ovanför listan. Då står det **✖ Osäkert – sparad ändå** på raden, och **Återställ avsnittet** tar bort filen igen.
 - **✖ Misslyckades:** något gick fel, till exempel att filen inte gick att läsa. Ingenting sparades för det avsnittet.
 
-Som referens används filmens engelska textspår. Har filmen inget textspår används filmens ljud. Programmet frågar då före kön hur du vill göra: **ljud A+B** (säkrast, med taligenkänningen Whisper) eller **ljud A** (snabbt). Saknas verktygen för A+B erbjuder programmet att ladda ner dem, och visar hur stort det är innan något hämtas. Finns Whisper redan och ett NVIDIA-grafikkort är valt används A+B utan fråga. Du kan också välja ljudet för alla avsnitt i listan **Referens** i fönstret.
+Som referens används filmens engelska textspår, eller bildtexten (PGS) om filmen inte har någon vanlig text. Har filmen ingen text alls används filmens ljud. Programmet frågar då före kön hur du vill göra: **ljud A+B** (säkrast, med taligenkänningen Whisper) eller **ljud A** (snabbt). Saknas verktygen för A+B erbjuder programmet att ladda ner dem, och visar hur stort det är innan något hämtas. Finns Whisper redan och ett NVIDIA-grafikkort är valt används A+B utan fråga. Du kan också välja ljudet för alla avsnitt i listan **Referens** i fönstret.
 
 **Kan undertexten läggas in i själva filmen för en hel säsong?**
 Ja, på två sätt. Båda ger en kopia av filmen med undertexten inlagd, `Filmnamn (Text Sync).mkv`, bredvid originalet. SRT-filen sparas alltid också.
@@ -240,8 +240,28 @@ Klicka **Nyheter** längst ner till höger, bredvid Hjälp. Fönstret visar vad 
 - Texten hämtas från GitHub, så internet behövs. Går det inte säger programmet det.
 - Finns en ny version står det också kort vad som är nytt i raden under rutorna för filerna, med länken **Vad är nytt?**.
 
-**Min film har bara bildbaserade undertexter (PGS/VobSub).**
-De kan inte läsas, men ljudsynken ovan fungerar. Du kan också använda en engelsk SRT-fil för samma version av filmen som referens.
+**Min film har bara bildbaserade undertexter (PGS, från Blu-ray).**
+Dra in filmen som vanligt. Programmet väljer det engelska bildspåret som referens, och läser texten ur bilderna när du klickar **Synka**. Det tar ungefär en minut första gången för en stor film, sedan är texten sparad. Du kan också dra in en `.sup`-fil.
+- Tiderna i spåret är exakta, så synken blir lika säker som mot en vanlig text.
+- Texten läses med textigenkänningen som finns i Windows 10 och 11. Ingenting laddas ner och ingenting lämnar datorn. Enstaka ord kan bli fel lästa, men det påverkar inte synken.
+- Saknar Windows textigenkänning för språket säger programmet det i ruta 1. Lägg till språket i Windows: **Inställningar → Tid och språk → Språk och region → Lägg till ett språk**, och ta med **Optisk teckenläsning** om det alternativet visas. Synken fungerar ändå, med bara tiderna. Då görs inga förslag om radindelning och ingen betydelsejämförelse.
+- **Spara bildtexten som SRT…** sparar den lästa texten som en egen fil.
+- VobSub (från dvd) går inte att läsa. Använd filmens ljud eller en engelsk SRT som referens.
+
+**Hela undertexten är skriven med STORA BOKSTÄVER. Kan den rättas?**
+Ja. Länken **Texten har bara stora bokstäver. Rätta…** visas i ruta 2. Programmet gör om till små bokstäver, med stor bokstav först i meningen och i namn, städer och förkortningar som FBI.
+- Rätta helst **efter synken**. Då hämtas namnen ur referensen, och Ctrl+Z ångrar.
+- Rättar du före synken tar **Ångra** tillbaka texten, och du kan spara direkt med **Spara texten utan synk…**.
+- Är bara några rader skrivna så: markera dem, högerklicka och välj **Rätta stora bokstäver**.
+- Ovanliga namn som inte finns i referensen kan få liten bokstav, och namn som också är vanliga ord (Mark, Matt) kan bli fel. Titta igenom texten.
+- I **Hel säsong** rättas stora bokstäver inte. Öppna avsnittet i huvudfönstret.
+
+**Kan Claude hjälpa till?**
+Ja, om du vill. Allt i programmet fungerar utan. Har du ett Claude-konto med prenumeration kan Claude göra två saker noggrannare: rätta texter med bara stora bokstäver, och rätta läsfel i bildtext. Slå på det under **Hjälp av Claude** i Inställningar. Båda är avstängda från början.
+- Det går genom programmet **Claude Code**, som du installerar och loggar in i själv. Knappen i Inställningar öppnar ett fönster för det. Text Sync ser aldrig ditt lösenord.
+- Undertexternas text skickas till Anthropic, aldrig filmen eller filnamn. Användningen räknas på ditt eget konto. En hel film är ungefär tio frågor.
+- Svar som ändrar något annat än de ska används inte. Går det inte att nå Claude, eller är gränsen för prenumerationen nådd, säger programmet det och använder de egna reglerna.
+- Synken görs alltid på datorn, inte av Claude.
 
 **Bokstäverna ser konstiga ut (t.ex. "Ã¥" i stället för "å", eller fel tecken på ryska och polska).**
 Välj rätt **Teckenkodning** i ruta 2. Västeuropeisk passar svenska och engelska, Centraleuropeisk passar polska och tjeckiska, och Kyrillisk passar ryska.

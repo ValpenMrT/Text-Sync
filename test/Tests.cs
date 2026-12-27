@@ -161,6 +161,78 @@ namespace TextSync
             File.WriteAllBytes(path, Cat(header, El(0x18538067, body.ToArray())));
         }
 
+        // ---------------- PGS-skrivare (för test): en undertext som bild, med Windows typsnitt
+        static byte[] Seg(byte type, byte[] d) { return Cat(new byte[] { type, (byte)(d.Length >> 8), (byte)d.Length }, d); }
+
+        static byte[] PgsShow(string text, int number)
+        {
+            int w = 1200, h = 160;
+            var px = new byte[w * h];
+            using (var bmp = new System.Drawing.Bitmap(w, h))
+            {
+                using (var g = System.Drawing.Graphics.FromImage(bmp))
+                using (var f = new System.Drawing.Font("Arial", 40, System.Drawing.GraphicsUnit.Pixel))
+                {
+                    g.Clear(System.Drawing.Color.Black);
+                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    g.DrawString(text, f, System.Drawing.Brushes.White, 10, 20);
+                }
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) px[y * w + x] = (byte)(bmp.GetPixel(x, y).R > 110 ? 1 : 0);
+            }
+            var rle = new List<byte>();
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; )
+                {
+                    int c = px[y * w + x], n = 1;
+                    while (x + n < w && n < 16383 && px[y * w + x + n] == c) n++;
+                    if (c == 0) { if (n < 64) rle.AddRange(new byte[] { 0, (byte)n }); else rle.AddRange(new byte[] { 0, (byte)(0x40 | n >> 8), (byte)n }); }
+                    else if (n < 64) rle.AddRange(new byte[] { 0, (byte)(0x80 | n), (byte)c }); else rle.AddRange(new byte[] { 0, (byte)(0xC0 | n >> 8), (byte)n, (byte)c });
+                    x += n;
+                }
+                rle.AddRange(new byte[] { 0, 0 });
+            }
+            int len = rle.Count + 4;
+            return Cat(Seg(0x16, new byte[] { 7, 128, 4, 56, 0x10, 0, (byte)number, 0x80, 0, 0, 1, 0, 0, 0, 0, 1, 104, 3, 132 }),
+                Seg(0x17, new byte[] { 1, 0, 1, 104, 3, 132, (byte)(w >> 8), (byte)(w & 255), 0, (byte)h }),
+                Seg(0x14, new byte[] { 0, 0, 1, 235, 128, 128, 255 }),
+                Seg(0x15, Cat(new byte[] { 0, 0, 0, 0xC0, (byte)(len >> 16), (byte)(len >> 8), (byte)len, (byte)(w >> 8), (byte)(w & 255), 0, (byte)h }, rle.ToArray())), Seg(0x80, new byte[0]));
+        }
+
+        static byte[] PgsHide(int number)
+        {
+            return Cat(Seg(0x16, new byte[] { 7, 128, 4, 56, 0x10, 0, (byte)number, 0, 0, 0, 0 }), Seg(0x17, new byte[] { 1, 0, 1, 104, 3, 132, 4, 176, 0, 160 }), Seg(0x80, new byte[0]));
+        }
+
+        // Samma segment som .sup: "PG", tid i 90 kHz och avkodningstid före varje segment
+        static byte[] Sup(double ms, byte[] segs)
+        {
+            var o = new MemoryStream(); uint t = (uint)(ms * 90);
+            for (int i = 0; i < segs.Length; )
+            {
+                int n = 3 + (segs[i + 1] << 8 | segs[i + 2]);
+                o.Write(new byte[] { (byte)'P', (byte)'G', (byte)(t >> 24), (byte)(t >> 16), (byte)(t >> 8), (byte)t, 0, 0, 0, 0 }, 0, 10);
+                o.Write(segs, i, n); i += n;
+            }
+            return o.ToArray();
+        }
+
+        static void WritePgsMkv(string path, List<Cue> subs)
+        {
+            var tracks = El(0x1654AE6B, El(0xAE, Cat(U(0xD7, 1), U(0x83, 0x11), S(0x86, "S_HDMV/PGS"), S(0x22B59C, "eng"))));
+            var body = new MemoryStream();
+            var head = Cat(El(0x1549A966, U(0x2AD7B1, 1000000)), tracks); body.Write(head, 0, head.Length);
+            int k = 0;
+            foreach (var c in subs)
+                foreach (bool on in new[] { true, false })
+                {
+                    double t = on ? c.Start : c.End;
+                    var cl = El(0x1F43B675, Cat(U(0xE7, (ulong)t), El(0xA3, Cat(new byte[] { 0x81, 0, 0, 0x80 }, on ? PgsShow(c.Text, k++) : PgsHide(k++)))));
+                    body.Write(cl, 0, cl.Length);
+                }
+            File.WriteAllBytes(path, Cat(El(0x1A45DFA3, Cat(U(0x4286, 1), S(0x4282, "matroska"))), El(0x18538067, body.ToArray())));
+        }
+
         // ---------------- tar-skrivare (för test)
         static byte[] TarEntry(string name, char type, byte[] data)
         {
@@ -1182,7 +1254,7 @@ namespace TextSync
 
                 // programmets egna filer
                 var s4 = SeasonPlan.Build(new[] { P("B.S01E01.mkv"), P("B.S01E01 (Text Sync).mkv"), P(@"Text Sync original\B.S01E01.sv.srt"), P("B.S01E01.whisper.en.srt"),
-                    P("B.S01E01.whisper.sv.srt"), P("B.S01E01.sv.srt"), P("B.S01E01.sv.synkad.srt"), P("anteckning.txt") }, "sv", out un);
+                    P("B.S01E01.whisper.sv.srt"), P("B.S01E01.bildtext.sv.srt"), P("B.S01E01.bildtext2.sv.srt"), P("B.S01E01.sv.srt"), P("B.S01E01.sv.synkad.srt"), P("anteckning.txt") }, "sv", out un);
                 Check("Säsong: kopior i Text Sync original, igenkända texter (.whisper.) och MKV-kopian (Text Sync) hoppas över",
                     s4.Count == 1 && s4[0].RefPath == P("B.S01E01.mkv") && s4[0].TargetPath == P("B.S01E01.sv.srt") && s4[0].Candidates.Count == 1 && s4[0].Note == null);
                 Check("Säsong: bara främmande filer räknas som överblivna, inte programmets egna", un.Count == 1 && un[0] == P("anteckning.txt"));
@@ -1752,6 +1824,75 @@ namespace TextSync
                 Check("Verktyg: meddelandet om uppackning skyller bara på disken när den är full",
                     full.Contains("utrymme") && !bad.Contains("utrymme") && !locked.Contains("utrymme") && bad.Contains("loggen") && locked.Contains("låst") &&
                     new[] { full, bad, locked }.All(m => m.Contains(Tools.SherpaOnnx.Name)));
+            }
+
+            // ---- bildbaserad undertext (PGS): tider, textigenkänning och synk
+            {
+                string[] say = { "Where are you going?", "We have to leave now.", "I know what you mean.", "That is the wrong house.", "Listen to me for a second.", "Nobody saw the car.", "You should have called me.", "What happened last night?" };
+                var pg = new List<Cue>(); var pr = new Random(5); double at = 10000;
+                for (int i = 0; i < 60; i++) { double len = 1200 + pr.Next(2500); pg.Add(new Cue(at, at + len, say[i % say.Length])); at += len + 300 + pr.Next(6000); }
+                string sup = Path.Combine(dir, "bild.sup"), pmkv = Path.Combine(dir, "Bildfilm.mkv");
+                using (var o = File.Create(sup))
+                    for (int i = 0; i < pg.Count; i++) { var a = Sup(pg[i].Start, PgsShow(pg[i].Text, 2 * i)); o.Write(a, 0, a.Length); var b = Sup(pg[i].End, PgsHide(2 * i + 1)); o.Write(b, 0, b.Length); }
+                WritePgsMkv(pmkv, pg);
+                Func<List<Cue>, bool> times = l => l.Count == pg.Count && Enumerable.Range(0, l.Count).All(i => Math.Abs(l[i].Start - pg[i].Start) < 2 && Math.Abs(l[i].End - pg[i].End) < 2);
+                var none2 = System.Threading.CancellationToken.None;
+                var fromSup = Ocr.Read(sup, null, (a, b) => { }, none2);
+                List<MkvTrack> ptr; using (var f = new MkvFile(pmkv)) ptr = f.Tracks;
+                var fromMkv = Ocr.Read(pmkv, ptr[0], (a, b) => { }, none2);
+                Check("PGS: tiderna läses rätt ur en .sup-fil och ur en MKV", Pgs.IsSup(sup) && !Pgs.IsSup(pmkv) && ptr[0].IsPgs && !ptr[0].IsText && times(fromSup.Cues) && times(fromMkv.Cues));
+                string noOcr = Ocr.Problem("eng");
+                int right = fromMkv.Cues.Where((c, i) => c.Text == pg[i].Text).Count();
+                Console.WriteLine("PGS: {0} av {1} texter rätt lästa. Textigenkänning: {2}", right, pg.Count, noOcr ?? "finns");
+                foreach (var w in fromMkv.Cues.Where((c, i) => c.Text != pg[i].Text).Select(c => c.Text).Distinct()) Console.WriteLine("  avviker: " + w.Replace("\n", " / "));
+                Note("notice", "PGS: " + right + " av " + pg.Count + " texter ratt lasta, textigenkanning " + (noOcr == null ? "finns" : "saknas"));
+                Check("PGS: texten läses ur bilderna, eller så förklaras vad som saknas i Windows",
+                    noOcr == null ? fromMkv.HasText && right >= pg.Count * 9 / 10 : !fromMkv.HasText && noOcr.Length > 40 && fromMkv.Cues.All(c => c.Text == Ocr.Placeholder));
+                if (noOcr == null)
+                {
+                    var again = Ocr.Read(pmkv, ptr[0], (a, b) => { }, none2);
+                    Check("PGS: andra gången används den sparade texten, med samma tider", again.HasText && times(again.Cues) && again.Cues[3].Text == fromMkv.Cues[3].Text);
+                }
+                // utan text räcker tiderna för synken
+                var blind = pg.Select(c => new Cue(c.Start, c.End, Ocr.Placeholder)).ToList();
+                var late = pg.Select(c => new Cue(c.Start + 7300, c.End + 7300, "Svensk rad")).ToList();
+                var ps = SyncEngine.Sync(blind, late, new SyncOptions { Mode = SyncMode.Smart, DetectFramerate = true }, (x, y) => { });
+                Check("PGS: synken fungerar med bara tiderna", ps.Output.Count == pg.Count && Enumerable.Range(0, pg.Count).All(i => Math.Abs(ps.Output[i].Start - pg[i].Start) < 60));
+                var chP = SeasonSync.ChooseRef(pmkv, SeasonRefMode.Auto, false);
+                Check("Hel säsong: finns ingen vanlig text i filmen används bildtexten före ljudet", chP.Track != null && chP.Track.IsPgs);
+                Check("PGS: vanliga läsfel rättas", Ocr.Tidy("lt's me. 1 know l'm", true) == "It's me. I know I'm" && Ocr.Tidy("_ Hej!", false) == "- Hej!" && Ocr.Tidy("Du är 1 av 10", false) == "Du är 1 av 10");
+            }
+
+            // ---- texter med bara stora bokstäver
+            {
+                var refN = new List<Cue> { new Cue(0, 1, "I told Reddington to wait."), new Cue(2, 3, "Is that Reddington?"), new Cue(4, 5, "So we went to Marrakesh with him and the others that day.") };
+                var capsT = new List<Cue> { new Cue(0, 1000, "VAR ÄR REDDINGTON? JAG SÅG HONOM"), new Cue(1100, 2000, "I STOCKHOLM IGÅR."), new Cue(9000, 9900, "- HAN JOBBAR PÅ FBI.\n- <i>VI VET.</i>"),
+                    new Cue(11000, 12000, "Redan rätt."), new Cue(13000, 14000, "FBI:S CHEF, T.EX. HR 23."), new Cue(15000, 16000, "MARRAKESH ÄR VARMT... OCH STORT.") };
+                int nCh; var got = Casing.Fix(capsT, null, Casing.Names(refN, capsT), out nCh);
+                Console.WriteLine("Stora bokstäver: " + string.Join(" | ", got.Select(c => c.Text.Replace("\n", " / "))));
+                Check("Stora bokstäver: mening, namn ur referensen, städer och förkortningar", got[0].Text == "Var är Reddington? Jag såg honom" && got[1].Text == "i Stockholm igår." && got[2].Text == "- Han jobbar på FBI.\n- <i>Vi vet.</i>" &&
+                    got[3].Text == "Redan rätt." && got[4].Text == "FBI:s chef, t.ex. hr 23." && got[5].Text == "Marrakesh är varmt... och stort." && nCh == 5);
+                Check("Stora bokstäver: texten känns igen, och en vanlig text gör det inte", Casing.IsCapsText(capsT) && !Casing.IsCapsText(got));
+                Check("Stora bokstäver: bara valda rader ändras", Casing.Fix(capsT, new[] { 1 }, Casing.Names(null, capsT), out nCh)[0].Text == capsT[0].Text && nCh == 1);
+            }
+
+            {
+                var mv = new MeaningMove { OrigStarts = new[] { 1.0, 2.0 }, Texts = new[] { "HEJ ANNA. KOM", "<i>HIT NU.</i>" }, Refs = new Cue[2], NewCues = new List<Cue> { new Cue(1, 2, "HEJ ANNA."), new Cue(2, 3, "<i>KOM HIT NU.</i>") } };
+                var now = new List<Cue> { new Cue(1, 2, "Hej Anna. Kom") { OrigStart = 1 }, new Cue(2, 3, "<i>hit nu.</i>") { OrigStart = 2 } };
+                var mp = LineAligner.MoveProposals(now, new[] { mv }, false, 0);
+                Check("Stora bokstäver: ett förslag om flytt finns kvar efter rättningen, med samma skiftläge", mp.Count == 1 && mp[0].NewCues[0].Text == "Hej Anna." && mp[0].NewCues[1].Text == "<i>Kom hit nu.</i>");
+            }
+
+            // ---- Claude (frivilligt): bara svar som ändrar det de ska används. Ingen fråga skickas från testerna
+            {
+                var rows = new[] { "HEJ ANNA!", "VAD GÖR DU?\nINGET.", "KOM HIT." };
+                string packed = ClaudeCode.Pack(rows, 0, 3);
+                var ans = new string[3];
+                ClaudeCode.Unpack("Här är svaret:\n1|Hej Anna!\n2|Vad gör du?⏎Inget.\n3|Kom hit nu.\n9|Hej", rows, 0, 3, ClaudeCode.SameLetters, ans);
+                Check("Claude: raderna packas och packas upp, och ett svar som ändrar ord används inte", packed.Split('\n')[1] == "2|VAD GÖR DU?⏎INGET." && ans[0] == "Hej Anna!" && ans[1] == "Vad gör du?\nInget." && ans[2] == null);
+                Check("Claude: ett rättat läsfel godkänns, en omskriven rad gör det inte", ClaudeCode.SmallChange("lt's not herc.", "It's not here.") && !ClaudeCode.SmallChange("It's not here.", "Den är inte här.") && !ClaudeCode.SmallChange("A\nB", "A B"));
+                using (var d = new SettingsDialog(0, true, true, false, false, 0, false, false, true))
+                    Check("Claude: hjälpen är avstängd om man inte själv har valt den", !d.ClaudeCaps && !d.ClaudeOcr);
             }
 
             Console.WriteLine();

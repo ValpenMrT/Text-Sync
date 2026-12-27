@@ -67,6 +67,13 @@ namespace TextSync
                     var pick = text[MainForm.PickTextTrack(text)];
                     if (!pick.Forced) c.Track = pick;
                 }
+                // ingen vanlig text: bildbaserad text (PGS), som är säkrare än ljudet
+                var pgs = tracks.Where(t => t.IsSubtitle && t.IsPgs).ToList();
+                if (mode == SeasonRefMode.Auto && c.Track == null && pgs.Count > 0)
+                {
+                    var pick = pgs[MainForm.PickTextTrack(pgs)];
+                    if (!pick.Forced) c.Track = pick;
+                }
                 streams = tracks.Where(t => t.Type == 2).Select(t => new Audio.AudioStream
                 { Language = t.Language, Name = t.Name, Default = t.Default, Commentary = Audio.LooksLikeCommentary(t.Name) }).ToList();
             }
@@ -98,7 +105,7 @@ namespace TextSync
             }
 
             List<Cue> refc = null;
-            bool refIsText = true, truncated = false;
+            bool refIsText = true, truncated = false, hasText = true;   // hasText = false: bara tiderna i bildtexten gick att läsa
             string how;
             if (!it.RefIsVideo)
             {
@@ -110,7 +117,17 @@ namespace TextSync
             {
                 var choice = ChooseRef(it.RefPath, o.Ref, o.WhisperOk);
                 how = "";
-                if (choice.Track != null)
+                if (choice.Track != null && choice.Track.IsPgs)
+                {
+                    PgsText pt;
+                    try { pt = Ocr.Read(it.RefPath, choice.Track, (p, s) => { ct.ThrowIfCancellationRequested(); progress(p * 40 / 100, s); }, ct); }
+                    catch (InvalidDataException ex) { Log.Info("Bildtexten i " + it.RefPath + " gick inte att läsa, ljudet används: " + ex.Message); pt = new PgsText(); }
+                    refc = pt.HasText ? Markup.FixAll(pt.Cues) : pt.Cues; truncated = pt.Truncated; hasText = pt.HasText;
+                    how = "filmens bildtext (" + choice.Track + "), " + pt.Info;
+                    if (refc.Count < 5) { refc = null; hasText = true; truncated = false; }
+                    else if (!hasText) notes.Add("Bara tiderna i bildtexten användes, och det räcker för synken. " + pt.Problem);
+                }
+                else if (choice.Track != null)
                 {
                     using (var f = new MkvFile(it.RefPath))
                     {
@@ -140,7 +157,7 @@ namespace TextSync
             if (truncated) notes.Add("Filmen verkar vara ofullständig – bara en del av referensen kunde läsas.");
 
             int basePct = refIsText ? 40 : 80;
-            bool meaning = o.Meaning && refIsText && Tools.MeaningReady();
+            bool meaning = o.Meaning && refIsText && hasText && Tools.MeaningReady();
             int syncEnd = meaning ? 70 : 98;
             var r = SyncEngine.Sync(refc, tgt, new SyncOptions { Mode = o.Mode, DetectFramerate = o.DetectFramerate },
                 (p, s) => { ct.ThrowIfCancellationRequested(); progress(basePct + p * (syncEnd - basePct) / 100, s); });
@@ -159,7 +176,7 @@ namespace TextSync
             var output = r.Output;
             // inställningen Godkänn förslag om radindelning automatiskt: samma förslag som i huvudfönstret, godkända före sparandet
             string lineWork = null;
-            if (o.AutoAccept && refIsText)
+            if (o.AutoAccept && refIsText && hasText)
             {
                 output = LineAligner.AcceptAll(output, refc, r.Meaning != null ? r.Meaning.Moves : null, out lineWork);
                 if (lineWork != null) notes.Add("Radindelning som referensen: " + lineWork + " gjordes automatiskt (Inställningar).");

@@ -36,7 +36,7 @@ namespace TextSync
 
         void BrowseRef()
         {
-            using (var d = new OpenFileDialog { Title = "Välj referens (film eller undertext)", Filter = "Film eller undertext|*.mkv;*.mks;*.mka;*.mp4;*.m4v;*.mov;*.avi;*.ts;*.m2ts;*.wmv;*.webm;*.mpg;" + Srt.SubPatterns + "|Alla filer (*.*)|*.*" })
+            using (var d = new OpenFileDialog { Title = "Välj referens (film eller undertext)", Filter = "Film eller undertext|*.mkv;*.mks;*.mka;*.mp4;*.m4v;*.mov;*.avi;*.ts;*.m2ts;*.wmv;*.webm;*.mpg;*.sup;" + Srt.SubPatterns + "|Alla filer (*.*)|*.*" })
                 if (d.ShowDialog(this) == DialogResult.OK) LoadReference(d.FileName);
         }
 
@@ -55,7 +55,7 @@ namespace TextSync
             if (TargetFromAudio) ClearResult();   // texten ur ljudet hör till den förra filmen (frågan är redan ställd)
             path = (path ?? "").Trim().Trim('"');
             ShowFile(refName, path); refLoadedPath = path; playMovie = null;
-            mkvPath = null; refSrtCues = null;
+            mkvPath = null; refSrtCues = null; refSup = null;
             trackCombo.Items.Clear(); trackCombo.Visible = trackLabel.Visible = false;
             audioFilling = true; audioCombo.Items.Clear(); audioFilling = false; audioLabel.Visible = audioCombo.Visible = false; refAudioIndex = 0;
             origLink.Visible = createLink.Visible = false; origLink.Text = OrigLinkText; refInfoDefault = "";
@@ -66,7 +66,12 @@ namespace TextSync
             try
             {
                 bool video = IsMkv(path) || Audio.IsVideo(path);
-                if (!video && LooksLikeText(path)) // MKV börjar alltid med byte 0x1A
+                if (!video && Pgs.IsSup(path))
+                {
+                    refSup = path;   // bilderna läses när man klickar Synka
+                    refInfo.Text = "Bildbaserad undertext (PGS). " + PgsNote("und");
+                }
+                else if (!video && LooksLikeText(path)) // MKV börjar alltid med byte 0x1A
                 {
                     refSrtCues = Markup.FixAll(Srt.Load(path));
                     if (refSrtCues.Count == 0) { refSrtCues = null; throw new InvalidDataException(NoCues); }
@@ -82,6 +87,9 @@ namespace TextSync
                     var text = subs.Where(t => t.IsText).ToList();
                     foreach (var t in text) trackCombo.Items.Add(t);
                     // ljudsynk: alltid möjlig när ljud finns. Har filmen flera ljudspår väljs ett i listan Ljudspår.
+                    // bildbaserade undertexter från Blu-ray (PGS): tiderna är exakta, och texten läses ur bilderna
+                    var pgs = subs.Where(t => t.IsPgs).ToList();
+                    foreach (var t in pgs) trackCombo.Items.Add(t);
                     var audio = tracks.Where(t => t.Type == 2).Select(t => new Audio.AudioStream
                     { Language = t.Language, Name = t.Name, Default = t.Default, Commentary = Audio.LooksLikeCommentary(t.Name) }).ToList();
                     foreach (var t in text.Where(x => !x.Forced))
@@ -102,13 +110,19 @@ namespace TextSync
                         }, TaskScheduler.FromCurrentSynchronizationContext());
                     }
                     origLink.Visible = createLink.Visible = audio.Count > 0 || Audio.IsVideo(path);
-                    if (text.Count == 0)
+                    int pickPgs = pgs.Count > 0 ? PickTextTrack(pgs) : -1;
+                    if (text.Count == 0 && pickPgs >= 0 && !pgs[pickPgs].Forced)
+                    {
+                        trackCombo.SelectedItem = pgs[pickPgs];
+                        refInfo.Text = pgs.Count + (pgs.Count == 1 ? " bildbaserat textspår" : " bildbaserade textspår") + " (PGS) hittades. " + PgsNote(pgs[pickPgs].Language);
+                    }
+                    else if (text.Count == 0)
                     {
                         // ingen textundertext: synka mot ljudet. A+B om Whisper redan finns, annars A (snabbt, ingen stor nedladdning)
                         bool whisperReady = Tools.WhisperReady();
                         trackCombo.SelectedIndex = firstAudio + (whisperReady ? 2 : 0);
                         refInfo.Text = subs.Count > 0
-                            ? "Bara bildbaserade undertexter (PGS/VobSub) – synkar mot filmens ljud i stället."
+                            ? "Ingen undertext i filmen går att använda som referens – synkar mot filmens ljud i stället."
                             : "Ingen textundertext i filmen – synkar mot filmens ljud.";
                     }
                     else
@@ -125,9 +139,16 @@ namespace TextSync
                 Log.Error("Kunde inte läsa referens " + path, ex);
                 refInfo.ForeColor = ErrColor;
                 refInfo.Text = "Kunde inte läsa filen: " + Friendly(ex);
-                mkvPath = null; refSrtCues = null;
+                mkvPath = null; refSrtCues = null; refSup = null;
             }
             UpdateButtons();
+        }
+
+        // Besked i ruta 1 om bildtexten. Kan Windows inte läsa texten står det vad som saknas, men synken går att göra ändå.
+        static string PgsNote(string lang)
+        {
+            string problem = Ocr.Problem(lang);
+            return problem == null ? "Texten läses ur bilderna när du klickar Synka." : "Synken använder bara tiderna. " + problem;
         }
 
         // Förvalt textspår: engelska (eller okänt språk), inte "forced" och inte SDH/hörselskadade. Används också när en hel säsong synkas.
@@ -182,6 +203,7 @@ namespace TextSync
 
         static bool LooksLikeText(string path)
         {
+            if (Pgs.IsSup(path)) return false;
             try { using (var f = File.OpenRead(path)) { int b = f.ReadByte(); return b != 0x1A; } } catch { return false; }
         }
 
@@ -193,7 +215,7 @@ namespace TextSync
             // en riktig fil ersätter texten ur ljudet: språkkoden som den satte gäller inte den nya filen
             if (TargetFromAudio && langBeforeCreate != null) { langBox.Text = langBeforeCreate; langBeforeCreate = null; }
             ShowFile(tgtName, path); tgtLoadedPath = path; playMovie = null;
-            tgtCues = null; ClearResult();
+            tgtCues = null; capsFixed = false; capsBefore = null; ClearResult();
             if (path.Length == 0) { tgtInfo.Text = ""; return; }
             try
             {
@@ -235,7 +257,7 @@ namespace TextSync
 
         void ClearResult()
         {
-            result = null; synced = null; refCuesUsed = null; unsaved = false; createdText = false;
+            result = null; synced = null; refCuesUsed = null; refHasText = true; unsaved = false; createdText = false;
             // En text som skapades ur ljudet finns bara i listan. När listan töms (ny referens, annat val i Referens eller Ljudspår)
             // hör den inte längre till något, så ruta 2 blir tom igen och språkkoden blir den som stod där förut.
             if (TargetFromAudio)

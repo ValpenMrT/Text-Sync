@@ -68,6 +68,9 @@ if (-not (Test-Path $ico)) {
 }
 
 $refs = '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll'
+# Textigenkänningen i Windows (Ocr.cs): beskrivningen av Windows egna funktioner finns i alla Windows 10 och 11
+$refs += "/r:$(Join-Path (Split-Path $csc) 'System.Runtime.dll')", "/r:$(Join-Path (Split-Path $csc) 'System.Runtime.WindowsRuntime.dll')", "/r:$(Join-Path (Split-Path $csc) 'System.Runtime.InteropServices.WindowsRuntime.dll')"
+foreach ($m in 'Foundation', 'Globalization', 'Graphics', 'Media', 'Storage') { $refs += "/r:$(Join-Path $env:WINDIR "System32\WinMetadata\Windows.$m.winmd")" }
 $src = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object { $_.FullName }
 & $csc /nologo /optimize+ /target:winexe /codepage:65001 "/out:$exe" "/win32icon:$ico" @refs $src
 if ($LASTEXITCODE -ne 0) { throw "Bygget misslyckades" }

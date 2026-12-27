@@ -147,13 +147,13 @@ namespace TextSync
             double extra = (double)extraNum.Value;
             IList<Cue> rc = extra == 0 ? refc : refc.Select(r => new Cue(r.Start - extra, r.End - extra, r.Text)).ToList();
             List<double> shifts; string what; Cue first;
-            var list2 = LineAligner.Resync(result.Output, idx, rc, refIsText, result.Meaning != null ? result.Meaning.Moves : null, out shifts, out what, out first);
+            var list2 = LineAligner.Resync(result.Output, idx, rc, refIsText && refHasText, result.Meaning != null ? result.Meaning.Moves : null, out shifts, out what, out first);
             string rows = idx.Count == 1 ? "1 rad" : idx.Count + " rader";
             int movedRuns = shifts.Count(d => d != 0);
             if (movedRuns == 0 && what == null)
             {
                 SetStatus((idx.Count == 1 ? "Raden ligger" : "De " + idx.Count + " raderna ligger") + " redan så bra det går mot referensen" +
-                    (refIsText ? ", och radindelningen går inte att göra mer lik referensens" : "") + ". Inget ändrades.", false);
+                    (refIsText && refHasText ? ", och radindelningen går inte att göra mer lik referensens" : "") + ". Inget ändrades.", false);
                 return;
             }
             double big = shifts.OrderByDescending(d => Math.Abs(d)).First();
@@ -255,6 +255,7 @@ namespace TextSync
 
         void UndoChange()
         {
+            if (UndoCaps()) return;
             if (busy || result == null || undo.Count == 0) return;
             result.Output = undo.Pop();
             if (hiUndoDepth > 0 && undo.Count < hiUndoDepth)

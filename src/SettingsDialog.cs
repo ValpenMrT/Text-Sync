@@ -13,6 +13,13 @@ namespace TextSync
         public bool AutoAccept { get { return autoCheck.Checked; } }
         readonly ComboBox engineCombo;
         public bool UseParakeet { get { return engineCombo.SelectedIndex == 1; } }   // text ur ljudet: 0 = Whisper, 1 = Parakeet
+        readonly CheckBox claudeCapsCheck, claudeOcrCheck;
+        public bool ClaudeCaps { get { return claudeCapsCheck.Checked; } }
+        public bool ClaudeOcr { get { return claudeOcrCheck.Checked; } }
+        readonly Label claudeInfo;
+        readonly Button claudeBtn;
+        ClaudeStatus claude;
+        bool claudeChecking;
         public bool CompareMeaning { get { return meaningCheck.Checked; } }
 
         public int ThemeIndex { get { return themeCombo.SelectedIndex; } }   // 0 = som Windows, 1 = ljust, 2 = mörkt
@@ -29,7 +36,7 @@ namespace TextSync
             "Mycket gamla spelare – Windows-teckentabell efter språket" };
 
         // showTheme = false i högkontrastläge, där Windows färger alltid används
-        public SettingsDialog(int themeIndex, bool showTheme, bool detectFps, bool removeHi, bool stripFormatting, int srtFormat, bool compareMeaning, bool autoAccept, bool useParakeet)
+        public SettingsDialog(int themeIndex, bool showTheme, bool detectFps, bool removeHi, bool stripFormatting, int srtFormat, bool compareMeaning, bool autoAccept, bool useParakeet, bool claudeCaps = false, bool claudeOcr = false)
         {
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F);
@@ -99,6 +106,27 @@ namespace TextSync
             t.Controls.Add(note("Gäller det som visas, spelas upp och sparas. Kryssar du ur rutan kommer formateringen tillbaka."));
             t.Controls.Add(note("Kodade tecken som &amp; och trasig formatering rättas alltid när en text läses in. Sådana rader är märkta ✎ i listan."));
 
+            // Hjälp av Claude: frivilligt, och allt annat fungerar utan. Inloggningen sker i Claude Code, aldrig här (Claude.cs).
+            t.Controls.Add(head("Hjälp av Claude (frivilligt)"));
+            claudeCapsCheck = new CheckBox { Text = "Låt &Claude rätta texter med bara stora bokstäver", AutoSize = true, Checked = claudeCaps, Margin = new Padding(0, 2, 0, 0) };
+            t.Controls.Add(claudeCapsCheck);
+            claudeOcrCheck = new CheckBox { Text = "Låt Claude rätta &läsfel i bildtext (PGS)", AutoSize = true, Checked = claudeOcr, Margin = new Padding(0, 2, 0, 0) };
+            t.Controls.Add(claudeOcrCheck);
+            t.Controls.Add(note("Används genom programmet Claude Code, som du själv installerar och loggar in i. Undertexternas text skickas till Anthropic, aldrig filmen eller filnamn, " +
+                "och användningen räknas på ditt eget Claude-konto. Utan Claude rättar Text Sync stora bokstäver med egna regler, och läsfelen är få."));
+            var crow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(20, 0, 0, 6) };
+            claudeBtn = new Button { Text = "Installera…", Width = 110, Height = 28, Margin = new Padding(0, 0, 8, 0), Enabled = false };
+            claudeBtn.Click += (s, e) =>
+            {
+                if (claude == null) return;
+                try { ClaudeCode.OpenSetup(claude.Installed); }
+                catch (Exception ex) { Log.Error("Kunde inte öppna fönstret för Claude Code", ex); claudeInfo.Text = "Fönstret kunde inte öppnas: " + ex.Message; }
+            };
+            claudeInfo = new Label { Text = "Kontrollerar Claude Code…", AutoSize = true, MaximumSize = new Size(390, 0), Margin = new Padding(0, 6, 0, 0), UseMnemonic = false };
+            crow.Controls.Add(claudeBtn); crow.Controls.Add(claudeInfo);
+            t.Controls.Add(crow);
+            Activated += (s, e) => CheckClaude();   // också när man kommer tillbaka från fönstret där man loggade in
+
             t.Controls.Add(head("Spara"));
             formatCombo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 500, Margin = new Padding(0, 2, 0, 4), AccessibleName = "SRT-filen sparas för" };
             formatCombo.Items.AddRange(FormatNames);
@@ -140,6 +168,21 @@ namespace TextSync
             Theme.Apply(this, null);   // mörkt läge: listor, knappar och titelrad
             ResumeLayout(true);
             FitTo(new Rectangle(0, 0, 100000, 100000));   // hela innehållet, om skärmen tillåter. Rätt arbetsyta sätts i OnLoad
+        }
+
+        void CheckClaude()
+        {
+            if (claudeChecking) return;
+            claudeChecking = true;
+            System.Threading.Tasks.Task.Run(() => ClaudeCode.Check()).ContinueWith(r =>
+            {
+                claudeChecking = false;
+                if (IsDisposed || r.IsFaulted) return;
+                claude = r.Result;
+                claudeInfo.Text = claude.Text;
+                claudeBtn.Text = !claude.Installed ? "Installera…" : claude.LoggedIn ? "Byt konto…" : "Logga in…";
+                claudeBtn.Enabled = true;
+            }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
         }
 
         readonly Panel body, bar;
