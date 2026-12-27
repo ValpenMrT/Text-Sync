@@ -2,6 +2,32 @@
 
 Nyast först.
 
+## 2026-12-27 – 2.4.38: Whisper-kontrollen rättar kortare fel
+- **Område:** synk (huvudfönstret, separat SRT på originalspråket och Hel säsong)
+- **Önskemål (ägaren):** kontrollen ska även rätta kortare fel.
+- **Beslut:**
+  - **Fler säkra jämförelser:** alla ord på raden röstar på var den hörs, inte bara de tre första. 54–81 % av raderna går att jämföra (förut 19–64 %), och tiden är medianen över orden.
+  - **Nivåer i stället för median över 9 rader:** den mest sannolika förskjutningen söks genom hela filmen, och varje byte av nivå kostar. Det räcker oftast med tre eller fyra rader som är överens. En ensam avvikande rad ger ingen rättning.
+  - **Nivån noll är "i takt med talet"**, inte spårets vanligaste avvikelse. Därför går det också att rätta när mer än hälften av spåret är fel. Regeln om 60 % från 2.4.37 gäller nu hur väl nivåerna förklarar spåret.
+  - **Varje rättning prövas mot taldetekteringen**, nu också för filmens egen text (TextCheck.CheckFilm, samma i båda fönstren). Talet läses bara när det finns något att rätta. En rättning tas tillbaka om raderna passar talet mer än 0,05 sämre per rad. I 2.4.37 krävdes att de passade bättre, och det tog bort för många riktiga rättningar.
+  - **Rader utan stöd vid gränsen** ("Hey!") läggs på den sida där de passar talet bäst, och står annars kvar.
+- **Mätt på fem filmer** (Blacklist S01E05 och S04E01, 17 Again, Underworld: Blood Wars, 13 Hours) med fel på 1,5–8 s på slumpade ställen. Lägsta och högsta andel rättade rader:
+
+  | Felets längd | 2.4.37 | 2.4.38 |
+  |---|---|---|
+  | 30 s | 0–19 % | 45–77 % |
+  | 60 s | 9–43 % | 67–89 % |
+  | 2 min | 29–53 % | 72–97 % |
+  | 5 min | 30–75 % | 86–98 % |
+  | 15 min | 0–70 % | 92–99 % |
+
+- **Fel i 2.4.37 som upptäcktes:** utan taldetekteringen flyttades rätta rader i orörda spår: 58 i 17 Again, 13 i Underworld och 9 i S01E05, 1,0–1,9 s. Whisper smetar ut ord över pauser. Nu ändras ingen rad i de fem orörda spåren.
+- **Gränsen −0,05:** utsmetade ord gav −0,31 och −0,40 per rad.
+- **Provat och förkastat:** undantag från talprövningen för stora förskjutningar (behövdes inte), och hårdare krav för att flytta rader vid gränsen (färre rättade).
+- **Provat i fönstret** (Hel säsong, fyra exemplar av S04E01): 40 s fel med 3 s och 60 s fel med 2 s rättades helt, och de svenska raderna hamnade inom 0,15 s från rätt läge. Med 60 s-felet var 8 svenska rader fel utan kontrollen, 0 med den. Ett fel på 20 s som bara rörde två rader hittades inte.
+- **Begränsning:** under ungefär en halv minut är det slumpen som avgör, eftersom det finns för få rader att jämföra.
+- **Test:** 336 av 336 kontroller (2 nya).
+
 ## 2026-12-27 – 2.4.37: Whisper-kontroll i Hel säsong
 - **Område:** synk / GUI
 - **Önskemål (ägaren):** Whisper-kontroll också i Hel säsong.

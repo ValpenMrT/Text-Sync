@@ -268,7 +268,7 @@ namespace TextSync
                 string wl;
                 var words = Audio.GetWords(path, audioIndex, (p, s) => { token.ThrowIfCancellationRequested(); Progress(p, s); }, token, out wl);
                 Progress(97, "Jämför textspåret med ljudet…");
-                return TextCheck.Check(refIn, words);
+                return TextCheck.CheckFilm(refIn, words, path, audioIndex, (p, s) => Progress(97, s), token);
             });
         }
 

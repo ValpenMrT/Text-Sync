@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace TextSync
 {
@@ -34,14 +35,14 @@ namespace TextSync
         public int Lines, Anchored, Confirmed; // antal rader / rader med ankare / ankare som stämde (±0,4 s)
         public List<CheckedRegion> Regions = new List<CheckedRegion>();
         public int Rejected;                  // rättningar som togs tillbaka, eftersom raderna passade talet i ljudet sämre efteråt
-        public bool Split;                    // delarna av spåret är för oeniga för att avgöra vilka som är fel: inget är rättat
+        public bool Split;                    // spåret går i otakt på ett sätt som inte går att förklara med några förskjutna delar: inget är rättat
         public double MedianAbsMs;            // typisk avvikelse där det stämde
         public List<KeyValuePair<double, double>> Anchors = new List<KeyValuePair<double, double>>(); // (tid, avvikelse) för felsökning
         public string Summary() { return Summary("textspåret"); }
         public string Summary(string what)
         {
             if (Anchored < 10) return "Whisper hittade för få gemensamma ord för att kunna kontrollera " + what + " (annat språk?) – " + what + " används oförändrat.";
-            if (Split) return "Whisper-kontroll: delar av " + what + " går inte i takt med talet, men det gick inte att avgöra vilka. Inget rättades, så granska resultatet eller synka mot filmens ljud i stället.";
+            if (Split) return "Whisper-kontroll: delar av " + what + " går inte i takt med talet, men det gick inte att avgöra hur mycket. Inget rättades, så granska resultatet eller synka mot filmens ljud i stället.";
             var sb = new StringBuilder();
             sb.Append("Whisper-kontroll: " + Anchored + " av " + Lines + " rader jämförda, " + Math.Round(100.0 * Confirmed / Anchored) + " % inom 1 s");
             if (Regions.Count == 0) sb.Append(" – " + what + " går i takt med ljudet.");
@@ -72,99 +73,92 @@ namespace TextSync
 
         public static TextCheckResult Check(List<Cue> track, List<Cue> whisperWords) { return Check(track, whisperWords, null); }
 
+        // Kontrollen av filmens egen text, samma i huvudfönstret och Hel säsong. Talet i ljudet läses bara när det finns något att rätta
+        // (det tar upp till en minut för en lång film), och varje rättning prövas mot det.
+        public static TextCheckResult CheckFilm(List<Cue> track, List<Cue> words, string path, int audioIndex, Action<int, string> progress, CancellationToken ct)
+        {
+            var res = Check(track, words);
+            if (res.Regions.Count > 0)
+            {
+                var sp = Audio.GetReference(path, new AudioRefOption { Mode = AudioMode.Speech, AudioIndex = audioIndex }, (p, s) => { ct.ThrowIfCancellationRequested(); progress(p, s); }, ct);
+                res = Check(track, words, sp.Cues.Select(c => new Iv(c.Start, c.End)).ToList());
+                Log.Info("Whisper-kontroll: " + res.Regions.Count + " rättningar, " + res.Rejected + " togs tillbaka eftersom raderna passade talet i ljudet sämre efteråt");
+            }
+            res.Corrected = res.Corrected.OrderBy(c => c.Start).ToList();   // rättade avsnitt kan hamna i fel ordning
+            return res;
+        }
+
         // speech = taldetekteringens avsnitt (A) eller null: med dem prövas varje rättning mot talet i ljudet, se slutet av metoden
         public static TextCheckResult Check(List<Cue> track, List<Cue> whisperWords, List<Iv> speech)
         {
-            // Whispers ord i tidsordning
+            // Whispers ord i tidsordning. Har en post flera ord fördelas de över postens tid
             var wTime = new List<double>(); var wWord = new List<string>();
             foreach (var c in whisperWords.OrderBy(c => c.Start))
-                foreach (var w in Words(c.Text)) { wTime.Add(c.Start); wWord.Add(w); }
-            var times = wTime.ToArray();
+            {
+                var ws = Words(c.Text);
+                for (int k = 0; k < ws.Length; k++) { wTime.Add(c.Start + (c.End - c.Start) * k / ws.Length); wWord.Add(ws[k]); }
+            }
 
             var cues = track.OrderBy(c => c.Start).ToList();
             int n = cues.Count;
-            var offs = new double[n];
-            for (int i = 0; i < n; i++) offs[i] = double.NaN;
             var res = new TextCheckResult { Lines = n };
+            var at = new List<int>(); var off = new List<double>();   // ankare: raden, och hur mycket senare Whisper hörde den (ms)
+            FindAnchors(cues, wTime.ToArray(), wWord, at, off);
+            for (int i = 0; i < at.Count; i++) res.Anchors.Add(new KeyValuePair<double, double>(cues[at[i]].Start, off[i]));
+            res.Anchored = at.Count;
+            res.Corrected = cues.Select(c => c.Clone()).ToList();
+            if (at.Count < 10) return res;
 
-            // ankare: radens första ord (3, annars 2) finns EN gång i Whisper inom ±60 s
-            for (int i = 0; i < n; i++)
-            {
-                var ws = Words(cues[i].Text);
-                if (ws.Length < 2) continue;
-                int k = Math.Min(3, ws.Length);
-                if (k == 2 && ws[0].Length + ws[1].Length < 7) continue; // för kort/vanligt ("i am")
-                int lo = LowerBound(times, cues[i].Start - Window), hi = LowerBound(times, cues[i].Start + Window);
-                int found = -1, count = 0;
-                for (int j = lo; j + k <= wWord.Count && j < hi; j++)
-                {
-                    bool eq = true;
-                    for (int q = 0; q < k && eq; q++) eq = wWord[j + q] == ws[q];
-                    if (eq) { count++; found = j; }
-                }
-                if (count == 1) offs[i] = times[found] - cues[i].Start;
-            }
-            var anchored = Enumerable.Range(0, n).Where(i => !double.IsNaN(offs[i])).ToList();
-            foreach (var i in anchored) res.Anchors.Add(new KeyValuePair<double, double>(cues[i].Start, offs[i]));
-            res.Anchored = anchored.Count;
-            if (anchored.Count < 10) { res.Corrected = cues.Select(c => c.Clone()).ToList(); return res; }
-
-            // Whispers ordtider är brusiga (±0,5–1 s). Typisk nivå = median av alla ankare (Whisper ligger ofta lite tidigt).
-            var all = anchored.Select(i => offs[i]).OrderBy(v => v).ToList();
-            double baseline = all[all.Count / 2];
-            // Typisk nivå gäller bara om det mesta av spåret är överens om den. Är ungefär hälften förskjuten kan den felaktiga hälften se ut som
-            // den normala, och då förstörs rätta rader (mätt: 31–38 % överens när det blev fel, 68–83 % annars). Med taldetekteringen prövas rättningarna i stället mot den.
-            if (speech == null && all.Count(v => Math.Abs(v - baseline) <= 1000) < 0.6 * all.Count)
-            {
-                res.Split = true;
-                res.Confirmed = all.Count(v => Math.Abs(v - baseline) <= 1000);
-                res.Corrected = cues.Select(c => c.Clone()).ToList();
-                return res;
-            }
-            // utjämnad avvikelse per rad: median av de 9 närmaste ankarna; rätta bara där minst 6 av 9 är överens (±0,8 s)
-            var smooth = new double[n];
-            var agree = new bool[n];
-            for (int i = 0; i < n; i++)
-            {
-                var near = anchored.OrderBy(a => Math.Abs(a - i)).Take(9).ToList();
-                var vals = near.Select(a => offs[a]).OrderBy(v => v).ToList();
-                double med = vals[vals.Count / 2];
-                smooth[i] = med;
-                agree[i] = near.All(a => Math.Abs(a - i) <= 40) && vals.Count(v => Math.Abs(v - med) <= 800) >= 6;
-            }
-            if (Math.Abs(baseline) > 2000) baseline = 0; // hela spåret förskjutet: rätta allt
-            res.Confirmed = anchored.Count(i => Math.Abs(offs[i] - baseline) <= 1000);
-            var absOk = anchored.Select(i => Math.Abs(offs[i] - baseline)).Where(v => v <= 1000).OrderBy(v => v).ToList();
+            // Nivån för en text som går i takt: Whisper ligger 0,1–0,2 s tidigt
+            var close = off.Where(v => Math.Abs(v - WhisperEarly) <= 700).OrderBy(v => v).ToList();
+            double baseline = close.Count >= 8 ? close[close.Count / 2] : WhisperEarly;
+            var x = off.Select(v => v - baseline).ToArray();
+            var level = Levels(x);
+            res.Confirmed = x.Count(v => Math.Abs(v) <= 1000);
+            var absOk = x.Select(v => Math.Abs(v)).Where(v => v <= 1000).OrderBy(v => v).ToList();
             res.MedianAbsMs = absOk.Count > 0 ? absOk[absOk.Count / 2] : 0;
-            res.Corrected = new List<Cue>(n);
-            CheckedRegion cur = null;
-            for (int i = 0; i < n; i++)
+            // förklarar nivåerna inte det mesta går det inte att lita på dem (t.ex. en annan version av filmen, eller fel bildfrekvens)
+            if (Enumerable.Range(0, x.Length).Count(i => Math.Abs(x[i] - level[i]) <= 1000) < 0.6 * x.Length) { res.Split = true; return res; }
+
+            // delarna mellan två nivåbyten
+            var sIv = speech != null && speech.Count > 0 ? SyncEngine.Merge(speech) : null;
+            var sSt = sIv == null ? null : speech.Select(iv => iv.S).OrderBy(v => v).ToArray();
+            int from = 0;
+            for (int i = 0; i < x.Length; )
             {
-                double d = smooth[i] - baseline;
-                bool fix = agree[i] && Math.Abs(d) > 1000;
-                var c = cues[i];
-                res.Corrected.Add(fix ? new Cue(c.Start + d, c.End + d, c.Text) : c.Clone());
-                if (fix)
+                int j = i;
+                while (j + 1 < x.Length && level[j + 1] == level[i]) j++;
+                int to = n;
+                if (j + 1 < x.Length)
                 {
-                    if (cur == null || Math.Abs(cur.OffsetMs - d) > 300 || i == 0 || !(res.Corrected.Count > 1))
+                    // Raderna mellan två ankare hör till den sida där de passar talet bäst. Bytet ligger oftast i ett uppehåll,
+                    // och en rad som ingenting talar för att flytta står kvar (KeepRow)
+                    double a = level[i], b = level[j + 1], run = 0, top = double.MinValue;
+                    for (int r = at[j] + 1; r <= at[j + 1]; r++)
                     {
-                        cur = new CheckedRegion { FromMs = c.Start + d, OffsetMs = d, First = i };
-                        res.Regions.Add(cur);
+                        double v = run + PauseBonus * Math.Min(20000, Math.Max(0, cues[r].Start - cues[r - 1].End)) / 20000;
+                        if (v > top) { top = v; to = r; }
+                        if (sIv != null) run += SyncEngine.CueScore(sIv, sSt, cues[r].Start + a, cues[r].End + a) - SyncEngine.CueScore(sIv, sSt, cues[r].Start + b, cues[r].End + b);
+                        run += (a == 0 ? KeepRow : 0) - (b == 0 ? KeepRow : 0);
                     }
-                    cur.ToMs = c.End + d; cur.Lines++;
                 }
-                else cur = null;
+                if (level[i] != 0)
+                {
+                    var near = Enumerable.Range(i, j - i + 1).Select(q => x[q]).Where(v => Math.Abs(v - level[i]) <= 900).OrderBy(v => v).ToList();
+                    double d = near.Count > 0 ? near[near.Count / 2] : level[i];
+                    if (Math.Abs(d) > 1000 && to - from >= 2)
+                    {
+                        for (int r = from; r < to; r++) { res.Corrected[r].Start += d; res.Corrected[r].End += d; }
+                        res.Regions.Add(new CheckedRegion { FromMs = res.Corrected[from].Start, ToMs = res.Corrected[to - 1].End, OffsetMs = d, First = from, Lines = to - from });
+                    }
+                }
+                from = to; i = j + 1;
             }
-            // En ensam rad som skiljer sig är oftast brus i Whispers ordtider. Den rättas inte, så att rapporten
-            // ("N rader rättade i M avsnitt") alltid stämmer med det som faktiskt ändrades.
-            foreach (var r in res.Regions.Where(r => r.Lines < 2)) res.Corrected[r.First] = cues[r.First].Clone();
-            res.Regions = res.Regions.Where(r => r.Lines >= 2).ToList();
             // Whisper klistrar ibland ihop ord över en paus, och då pekar ankarna fel (Blacklist S01E05 vid 32:00: fyra rader
-            // flyttades 1,8 s in i tystnad). Med taldetekteringen som facit behålls en rättning bara om raderna passar talet bättre efteråt.
-            if (speech != null && speech.Count > 0)
+            // flyttades 1,8 s in i tystnad). Med taldetekteringen som facit tas en rättning tillbaka om raderna passar talet sämre efteråt.
+            // Mätt på fem filmer: utsmetade ord ger −0,31 och −0,40 per rad, medan 93–98 % av de riktiga rättningarna ligger över −0,05.
+            if (sIv != null)
             {
-                var sIv = SyncEngine.Merge(speech);
-                var sSt = speech.Select(x => x.S).OrderBy(x => x).ToArray();
                 foreach (var r in res.Regions.ToList())
                 {
                     double before = 0, after = 0;
@@ -173,12 +167,98 @@ namespace TextSync
                         before += SyncEngine.CueScore(sIv, sSt, cues[i].Start, cues[i].End);
                         after += SyncEngine.CueScore(sIv, sSt, res.Corrected[i].Start, res.Corrected[i].End);
                     }
-                    if (after > before) continue;
+                    if (after > before - 0.05 * r.Lines) continue;
                     for (int i = r.First; i < r.First + r.Lines; i++) res.Corrected[i] = cues[i].Clone();
                     res.Regions.Remove(r);
                     res.Rejected++;
                 }
             }
+            return res;
+        }
+
+        // Radens plats bland Whispers ord. Alla ord på raden röstar på var raden börjar, och sällsynta ord väger tyngst. Tiden är medianen
+        // över orden, eftersom ett enskilt ords tid kan vara en sekund fel. Rader som finns på flera ställen eller bara delvis hörs hoppas över.
+        static void FindAnchors(List<Cue> cues, double[] times, List<string> heard, List<int> at, List<double> off)
+        {
+            var pos = new Dictionary<string, List<int>>();
+            for (int j = 0; j < heard.Count; j++)
+            {
+                List<int> l;
+                if (!pos.TryGetValue(heard[j], out l)) pos[heard[j]] = l = new List<int>();
+                l.Add(j);
+            }
+            for (int i = 0; i < cues.Count; i++)
+            {
+                var w = Words(cues[i].Text);
+                if (w.Length < 2) continue;
+                int lo = LowerBound(times, cues[i].Start - Window), hi = LowerBound(times, cues[i].End + Window);
+                var votes = new Dictionary<int, double>();
+                for (int q = 0; q < w.Length; q++)
+                {
+                    List<int> all;
+                    if (!pos.TryGetValue(w[q], out all)) continue;
+                    var hit = all.Where(j => j >= lo && j < hi).ToList();
+                    foreach (int j in hit) { double v; votes.TryGetValue(j - q, out v); votes[j - q] = v + 1.0 / hit.Count; }
+                }
+                if (votes.Count == 0) continue;
+                // ett ord som skiljer flyttar resten ett steg: grannlägen räknas ihop
+                Func<int, double> own = p => { double v; return votes.TryGetValue(p, out v) ? v : 0; };
+                var sum = votes.Keys.ToDictionary(p => p, p => own(p - 1) + own(p) + own(p + 1));
+                int best = votes.Keys.OrderByDescending(p => sum[p]).ThenByDescending(own).ThenBy(p => p).First();
+                double second = sum.Where(p => Math.Abs(p.Key - best) > 3).Select(p => p.Value).DefaultIfEmpty(0).Max();
+                if (sum[best] < 0.6 || second > 0.6 * sum[best]) continue;
+                double total = w.Sum(t => t.Length + 1), dur = Math.Min(cues[i].End - cues[i].Start, 350 * w.Length), before = 0;
+                var est = new List<double>();
+                for (int q = 0; q < w.Length; q++)
+                {
+                    foreach (int d in new[] { 0, -1, 1 })
+                    {
+                        int j = best + d + q;
+                        if (j < 0 || j >= heard.Count || heard[j] != w[q]) continue;
+                        est.Add(times[j] - before / total * dur - cues[i].Start);
+                        break;
+                    }
+                    before += w[q].Length + 1;
+                }
+                if (est.Count < 2 || est.Count * 2 < w.Length) continue;
+                est.Sort();
+                at.Add(i); off.Add(est[est.Count / 2]);
+            }
+        }
+
+        const double WhisperEarly = -200;
+        const double PauseBonus = 1, KeepRow = 0.1;   // i samma mått som SyncEngine.CueScore (0–1 per rad)
+        // Kostnaden för att byta nivå, bredden på Whispers ordtider (ms) och andelen ankare som är helt fel. Mätt i 2.4.38, se beslutsloggen
+        const double SwitchCost = 9, Spread = 200, Wrong = 0.08;
+
+        // Den mest sannolika nivån (ms) för varje ankare: 0 = i takt. Ett nivåbyte kostar, så enstaka avvikande ankare ger ingen rättning
+        static double[] Levels(double[] x)
+        {
+            var lv = new List<double> { 0 };
+            lv.AddRange(x.Where(v => Math.Abs(v) >= 700).Select(v => Math.Round(v / 200) * 200).Distinct().OrderBy(v => v));
+            double floor = Math.Log(Wrong / (2 * Window)), top = Math.Log((1 - Wrong) / (2 * Spread));
+            Func<double, double, double> fit = (v, l) => Math.Max(floor, top - Math.Abs(v - l) / Spread);
+            int m = lv.Count;
+            var score = new double[m]; var back = new int[x.Length][];
+            for (int q = 0; q < m; q++) score[q] = fit(x[0], lv[q]) - (q == 0 ? 0 : SwitchCost);
+            for (int i = 1; i < x.Length; i++)
+            {
+                int top1 = 0;
+                for (int q = 1; q < m; q++) if (score[q] > score[top1]) top1 = q;
+                double jump = score[top1] - SwitchCost;
+                var next = new double[m]; back[i] = new int[m];
+                for (int q = 0; q < m; q++)
+                {
+                    bool stay = score[q] >= jump;
+                    back[i][q] = stay ? q : top1;
+                    next[q] = (stay ? score[q] : jump) + fit(x[i], lv[q]);
+                }
+                score = next;
+            }
+            int cur = 0;
+            for (int q = 1; q < m; q++) if (score[q] > score[cur]) cur = q;
+            var res = new double[x.Length];
+            for (int i = x.Length - 1; i >= 0; i--) { res[i] = lv[cur]; if (i > 0) cur = back[i][cur]; }
             return res;
         }
 

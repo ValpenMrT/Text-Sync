@@ -152,7 +152,7 @@ namespace TextSync
                         {
                             string wl;
                             var words = Audio.GetWords(it.RefPath, choice.AudioIndex, (p, s) => { ct.ThrowIfCancellationRequested(); progress(40 + p * 40 / 100, s); }, ct, out wl);
-                            var chk = TextCheck.Check(refc, words);
+                            var chk = TextCheck.CheckFilm(refc, words, it.RefPath, choice.AudioIndex, (p, s) => progress(80, s), ct);
                             refc = chk.Corrected; listened = true; split = chk.Split;
                             notes.Add(chk.Summary("filmens text"));
                         }

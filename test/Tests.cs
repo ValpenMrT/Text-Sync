@@ -2003,15 +2003,21 @@ namespace TextSync
                 Check("Dvd-text: trasiga bilder stoppar inte läsningen", sturdy);
             }
 
-            // ---- Whisper-kontroll: en mindre del som är fel rättas, men är ungefär hälften fel rörs ingenting
+            // ---- Whisper-kontroll: korta och långa delar som är fel rättas. Går varje rad olika mycket fel rörs ingenting
             {
                 var line = Enumerable.Range(0, 120).Select(i => new Cue(i * 5000, i * 5000 + 2000, "alfa" + i + " beta" + i + " gamma" + i)).ToList();
                 var heard = line.SelectMany(c => c.Text.Split(' ').Select((w, k) => new Cue(c.Start + k * 400, c.Start + k * 400 + 300, w))).ToList();
                 Func<int, List<Cue>> late = wrong => line.Select((c, i) => i >= 30 && i < 30 + wrong ? new Cue(c.Start + 3000, c.End + 3000, c.Text) : c.Clone()).ToList();
-                var few = TextCheck.Check(late(30), heard); var half = TextCheck.Check(late(62), heard);
-                Check("Whisper-kontroll: en del som är fel rättas, men är hälften fel ändras ingenting och det sägs",
-                    !few.Split && Enumerable.Range(0, 120).Count(i => Math.Abs(few.Corrected[i].Start - line[i].Start) < 100) > 110 &&
-                    half.Split && half.Regions.Count == 0 && half.Corrected.Select(c => c.Start).SequenceEqual(late(62).Select(c => c.Start).OrderBy(v => v)) && half.Summary().Contains("Inget rättades"));
+                // rad i är samma rad före och efter, och 'late' ändrar inte ordningen (3 s mot 5 s mellan raderna)
+                Func<int, int> right = wrong => { var c = TextCheck.Check(late(wrong), heard).Corrected; return Enumerable.Range(0, 120).Count(i => Math.Abs(c[i].Start - line[i].Start) < 150); };
+                int r5 = right(5), r8 = right(8), r30 = right(30), r62 = right(62), r90 = right(90);
+                Console.WriteLine("Whisper-kontroll, rätta rader av 120 när 5, 8, 30, 62 och 90 rader var 3 s fel: " + r5 + ", " + r8 + ", " + r30 + ", " + r62 + ", " + r90);
+                Check("Whisper-kontroll: både korta fel (5 rader, 25 s) och långa (90 av 120 rader) rättas", r5 >= 118 && r8 >= 118 && r30 >= 118 && r62 >= 118 && r90 >= 118);
+                // en enda rad som är fel är för lite för att lita på: den lämnas
+                Check("Whisper-kontroll: en ensam avvikande rad ger ingen rättning", TextCheck.Check(late(1), heard).Regions.Count == 0);
+                var mess = line.Select((c, i) => { double d = (i * 7919 % 23 - 11) * 1700; return new Cue(c.Start + d, c.End + d, c.Text); }).ToList();
+                var odd = TextCheck.Check(mess, heard);
+                Check("Whisper-kontroll: går raderna olika mycket fel ändras ingenting, och det sägs", odd.Split && odd.Regions.Count == 0 && odd.Corrected.Select(c => c.Start).SequenceEqual(mess.Select(c => c.Start).OrderBy(v => v)) && odd.Summary().Contains("Inget rättades"));
             }
 
             // ---- texter med bara stora bokstäver
