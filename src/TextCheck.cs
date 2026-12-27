@@ -34,12 +34,14 @@ namespace TextSync
         public int Lines, Anchored, Confirmed; // antal rader / rader med ankare / ankare som stämde (±0,4 s)
         public List<CheckedRegion> Regions = new List<CheckedRegion>();
         public int Rejected;                  // rättningar som togs tillbaka, eftersom raderna passade talet i ljudet sämre efteråt
+        public bool Split;                    // delarna av spåret är för oeniga för att avgöra vilka som är fel: inget är rättat
         public double MedianAbsMs;            // typisk avvikelse där det stämde
         public List<KeyValuePair<double, double>> Anchors = new List<KeyValuePair<double, double>>(); // (tid, avvikelse) för felsökning
         public string Summary() { return Summary("textspåret"); }
         public string Summary(string what)
         {
             if (Anchored < 10) return "Whisper hittade för få gemensamma ord för att kunna kontrollera " + what + " (annat språk?) – " + what + " används oförändrat.";
+            if (Split) return "Whisper-kontroll: delar av " + what + " går inte i takt med talet, men det gick inte att avgöra vilka. Inget rättades, så granska resultatet eller synka mot filmens ljud i stället.";
             var sb = new StringBuilder();
             sb.Append("Whisper-kontroll: " + Anchored + " av " + Lines + " rader jämförda, " + Math.Round(100.0 * Confirmed / Anchored) + " % inom 1 s");
             if (Regions.Count == 0) sb.Append(" – " + what + " går i takt med ljudet.");
@@ -110,6 +112,15 @@ namespace TextSync
             // Whispers ordtider är brusiga (±0,5–1 s). Typisk nivå = median av alla ankare (Whisper ligger ofta lite tidigt).
             var all = anchored.Select(i => offs[i]).OrderBy(v => v).ToList();
             double baseline = all[all.Count / 2];
+            // Typisk nivå gäller bara om det mesta av spåret är överens om den. Är ungefär hälften förskjuten kan den felaktiga hälften se ut som
+            // den normala, och då förstörs rätta rader (mätt: 31–38 % överens när det blev fel, 68–83 % annars). Med taldetekteringen prövas rättningarna i stället mot den.
+            if (speech == null && all.Count(v => Math.Abs(v - baseline) <= 1000) < 0.6 * all.Count)
+            {
+                res.Split = true;
+                res.Confirmed = all.Count(v => Math.Abs(v - baseline) <= 1000);
+                res.Corrected = cues.Select(c => c.Clone()).ToList();
+                return res;
+            }
             // utjämnad avvikelse per rad: median av de 9 närmaste ankarna; rätta bara där minst 6 av 9 är överens (±0,8 s)
             var smooth = new double[n];
             var agree = new bool[n];

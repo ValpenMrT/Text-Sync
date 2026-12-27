@@ -2,6 +2,20 @@
 
 Nyast först.
 
+## 2026-12-27 – 2.4.37: Whisper-kontroll i Hel säsong
+- **Område:** synk / GUI
+- **Önskemål (ägaren):** Whisper-kontroll också i Hel säsong.
+- **Beslut:**
+  - Ett nytt val i listan Referens: **Automatiskt – med Whisper-kontroll av filmens text**. Samma kontroll som i huvudfönstret, för textspår och bildtext. Avsnitt utan text synkas med ljud A+B, eftersom Whisper ändå används.
+  - Går kontrollen inte att göra för ett avsnitt synkas det ändå, och det står på raden ("utan Whisper-kontroll").
+  - **Öppna i huvudfönstret** väljer samma sätt att använda filmens text som kön.
+  - **Ny regel i kontrollen, också i huvudfönstret:** är mindre än 60 % av de jämförda raderna överens om en nivå rättas inget, och avsnittet får beskedet Kontrollera. Förut kunde rätta rader förstöras när ungefär hälften av textspåret var fel. I en kö granskar ingen resultatet, så det är säkrare att låta bli.
+- **Mätt (Blacklist S04E01 och ett klipp på åtta minuter, med fel lagda med flit):** överens 31–38 % när rätta rader förstördes (26, 3 och 56 rader), 68–83 % när rättningarna blev rätt eller inget behövdes. Priset: i ett fall med 15 minuter fel (51 % överens, 233 rader rättade och 9 förstörda förut) rättas inget längre.
+- **Förkastat:** att pröva varje rättning mot taldetekteringen, som för separata SRT-filer. Det hindrade skadan men tog bort de flesta riktiga rättningarna (59 rader blev 11).
+- **Begränsning:** ett fel på under ungefär två minuter upptäcks oftast inte (15–27 rader förskjutna 2 s rättades inte).
+- **Provat i fönstret:** Blacklist S04E01 med fem minuter engelsk text förskjutna 3 s: 41 svenska rader blev fel utan kontrollen och 8 med den. Avsnittet med rätt text ändrades inte alls. Klippet där hälften var fel fick Kontrollera. Fyra avsnitt tog två minuter med NVIDIA RTX A2000.
+- **Test:** 334 av 334 kontroller (2 nya).
+
 ## 2026-12-27 – 2.4.36: Dvd-texter (VobSub), val för bildtext, och stora bokstäver i Hel säsong
 - **Område:** synk / GUI
 - **Önskemål (ägaren):** rätta stora bokstäver också i Hel säsong, kunna välja att bildtexten bara ger tider eller både tider och text eller tal, och kunna läsa texter från dvd.

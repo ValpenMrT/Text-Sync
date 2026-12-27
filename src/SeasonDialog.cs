@@ -36,6 +36,7 @@ namespace TextSync
         Label intro, info, status;
         ProgressBar progress;
         ComboBox refCombo;
+        public SeasonRefMode UsedRef { get { return (SeasonRefMode)refCombo.SelectedIndex; } }   // valet i listan Referens
         CheckBox mkvCheck, unsureCheck, capsCheck;
         Button oldBtn;   // visar den gamla undertexten som ligger kvar bredvid den nya (programmet skriver aldrig över)
         Button addFolderBtn, addFilesBtn, clearBtn, swapBtn, skipBtn, openBtn, undoOneBtn, runBtn, muxBtn, restoreBtn, closeBtn;
@@ -94,8 +95,10 @@ namespace TextSync
                 "Automatiskt – filmens text, annars filmens ljud",
                 "Filmens ljud A – taldetektering (snabb)",
                 "Filmens ljud A+B – med Whisper (säkrast mot ljud)",
-                "Automatiskt – men bara tiderna i bildbaserad text" });
-            int rm; if (!int.TryParse(Tools.GetSetting("seasonref", "0"), out rm) || rm < 0 || rm > 3) rm = 0;
+                "Automatiskt – men bara tiderna i bildbaserad text",
+                "Automatiskt – med Whisper-kontroll av filmens text" });
+            tips.SetToolTip(refCombo, "Automatiskt använder filmens engelska text om den finns, även bildbaserad från Blu-ray eller dvd, och annars filmens ljud.\nMed Whisper-kontroll lyssnar programmet också på talet, och rättar delar av filmens text som inte går i takt. Det tar ungefär en minut extra per avsnitt med NVIDIA-grafikkort.");
+            int rm; if (!int.TryParse(Tools.GetSetting("seasonref", "0"), out rm) || rm < 0 || rm > 4) rm = 0;
             refCombo.SelectedIndex = rm;
             refCombo.SelectedIndexChanged += (s, e) =>
             {
@@ -656,7 +659,11 @@ namespace TextSync
                             {
                                 var c = SeasonSync.ChooseRef(f, mode, wok);
                                 if (c.Audio) { needAudio = true; nAudio++; if (c.Mode != AudioMode.Speech) needWhisper = true; }
-                                else anyText = true;
+                                else
+                                {
+                                    anyText = true;
+                                    if (mode == SeasonRefMode.AutoCheck) needAudio = needWhisper = true;   // Whisper lyssnar också på filmer med text
+                                }
                             }
                             catch { }   // en film som inte går att läsa får sitt felbesked i kön
                         }
@@ -682,9 +689,9 @@ namespace TextSync
                     // frågan kommer före nedladdningen, som i huvudfönstret
                     if (!asked && needWhisper && Audio.WhisperDevice < 0 && !ConfirmDialog.Ask(this, MainForm.Caption,
                         "Taligenkänningen (Whisper) körs på processorn, eftersom inget NVIDIA-grafikkort är valt.\n\n" +
-                        "Det tar ungefär lika lång tid som att se avsnitten (" + films.Count + " st). Välj \"Filmens ljud A – taldetektering\" i listan Referens om det ska gå fort.",
+                        "Det tar ungefär lika lång tid som att se avsnitten (" + films.Count + " st). Välj " + (mode == SeasonRefMode.AutoCheck ? "\"Automatiskt – filmens text, annars filmens ljud\"" : "\"Filmens ljud A – taldetektering\"") + " i listan Referens om det ska gå fort.",
                         "Fortsätt", "Avbryt")) { endNote = "Avbrutet."; return; }
-                    if (needAudio && !await main.EnsureTools(needWhisper, token, this, Progress)) { endNote = "Avbrutet – verktygen för synk mot ljudet hämtades inte."; return; }
+                    if (needAudio && !await main.EnsureTools(needWhisper, token, this, Progress)) { endNote = mode == SeasonRefMode.AutoCheck ? "Avbrutet – verktygen för Whisper-kontroll hämtades inte." : "Avbrutet – verktygen för synk mot ljudet hämtades inte."; return; }
                 }
                 // Betydelsejämförelsen (Inställningar): verktygen hämtas en gång före kön. Utan dem synkas avsnitten som vanligt.
                 // Frågan kommer bara om något avsnitt har en text som referens (mot ljud används jämförelsen inte).

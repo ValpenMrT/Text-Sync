@@ -1582,6 +1582,10 @@ namespace TextSync
                     Srt.Save(t4, Distort(o2, t => t + 900).Select(c => new Cue(c.Start, c.End, "<i>" + c.Text + "</i>")).ToList());
                     var it4 = new SeasonItem { RefPath = plan[1].RefPath, RefIsVideo = true, TargetPath = t4, Include = true };
                     var r4 = SeasonSync.SyncOne(it4, new SeasonOptions { Lang = "sv", StripFormatting = true }, () => run, (a, b) => { }, System.Threading.CancellationToken.None);
+                    // Whisper-kontroll: går den inte att göra (filmen saknar ljud) synkas avsnittet ändå, och det står på raden
+                    var chW = SeasonSync.ChooseRef(plan[1].RefPath, SeasonRefMode.AutoCheck, false);
+                    var rW = SeasonSync.SyncOne(plan[1], new SeasonOptions { Lang = "sv", Ref = SeasonRefMode.AutoCheck }, () => run, (a, b) => { }, System.Threading.CancellationToken.None);
+                    Check("Hel säsong: Whisper-kontroll som inte går att göra stoppar inte synken, och beskedet säger det", chW.Track != null && chW.Mode == AudioMode.Combined && rW.Saved && inSync(rW.Entry.Path) && rW.Text.Contains("utan Whisper-kontroll") && rW.Detail.Contains("gick inte att göra"));
                     // stora bokstäver rättas när det är valt, och annars står det i beskedet
                     string tCaps = Path.Combine(sd, "Subs", "serie 1x02 versal.srt");
                     Srt.Save(tCaps, Distort(o2, t => t + 900).Select(c => new Cue(c.Start, c.End, "VI ÅKER TILL STOCKHOLM.")).ToList());
@@ -1614,7 +1618,7 @@ namespace TextSync
                     // återställning: det som fanns före kommer tillbaka, och den nya filen tas bort
                     var undone = SeasonUndo.RestoreAll(SeasonUndo.Latest());
                     Check("Hel säsong: Återställ tar bort alla filer som säsongssynken sparade, och det som fanns före är orört",
-                        undone.Count == 7 && undone.All(x => x.Outcome == RestoreOutcome.Removed) && Directory.GetFiles(sd, "*.synkad*.srt").Length == 0 &&
+                        undone.Count == 8 && undone.All(x => x.Outcome == RestoreOutcome.Removed) && Directory.GetFiles(sd, "*.synkad*.srt").Length == 0 &&
                         File.ReadAllBytes(t1).SequenceEqual(orig1) && !File.Exists(out2) && File.Exists(t2) && File.Exists(t3) && SeasonUndo.Latest() == null);
                     Check("Hel säsong: filmerna rörs aldrig", new[] { "Serie.S01E01.mkv", "Serie.S01E02.mkv", "Serie.S01E03.mkv" }.All(f => File.Exists(Path.Combine(sd, f))));
 
@@ -1997,6 +2001,17 @@ namespace TextSync
                     try { foreach (var c in VobSub.Parse(new[] { new PgsPacket(0, -1, bad), new PgsPacket(5000, -1, ctl) }, null)) c.Render(); } catch (Exception ex) { sturdy = false; Console.WriteLine("  " + ex.GetType().Name + ": " + ex.Message); }
                 }
                 Check("Dvd-text: trasiga bilder stoppar inte läsningen", sturdy);
+            }
+
+            // ---- Whisper-kontroll: en mindre del som är fel rättas, men är ungefär hälften fel rörs ingenting
+            {
+                var line = Enumerable.Range(0, 120).Select(i => new Cue(i * 5000, i * 5000 + 2000, "alfa" + i + " beta" + i + " gamma" + i)).ToList();
+                var heard = line.SelectMany(c => c.Text.Split(' ').Select((w, k) => new Cue(c.Start + k * 400, c.Start + k * 400 + 300, w))).ToList();
+                Func<int, List<Cue>> late = wrong => line.Select((c, i) => i >= 30 && i < 30 + wrong ? new Cue(c.Start + 3000, c.End + 3000, c.Text) : c.Clone()).ToList();
+                var few = TextCheck.Check(late(30), heard); var half = TextCheck.Check(late(62), heard);
+                Check("Whisper-kontroll: en del som är fel rättas, men är hälften fel ändras ingenting och det sägs",
+                    !few.Split && Enumerable.Range(0, 120).Count(i => Math.Abs(few.Corrected[i].Start - line[i].Start) < 100) > 110 &&
+                    half.Split && half.Regions.Count == 0 && half.Corrected.Select(c => c.Start).SequenceEqual(late(62).Select(c => c.Start).OrderBy(v => v)) && half.Summary().Contains("Inget rättades"));
             }
 
             // ---- texter med bara stora bokstäver

@@ -1358,6 +1358,14 @@ namespace TextSync
             {
                 string rf = seasonDlg.OpenRef, tf = seasonDlg.OpenTarget;
                 LoadReference(rf);
+                // samma sätt att använda filmens text som i kön, så att granskningen visar samma resultat
+                var shown = trackCombo.SelectedItem as MkvTrack;
+                if (shown != null)
+                    foreach (object o in trackCombo.Items)
+                    {
+                        var tc = o as TextCheckOption; var po = o as PgsOption;
+                        if ((seasonDlg.UsedRef == SeasonRefMode.AutoCheck && tc != null && tc.Track == shown) || (seasonDlg.UsedRef == SeasonRefMode.AutoTimes && po != null && po.TimesOnly && po.Track == shown)) { trackCombo.SelectedItem = o; break; }
+                    }
                 LoadTarget(tf);
                 langBox.Text = lang;   // LoadTarget gissar koden ur filnamnet ("swe"): Spara SRT… ska föreslå samma fil som säsongssynken sparade
                 if (syncBtn.Enabled) BeginInvoke(new Action(async () => await DoSync()));

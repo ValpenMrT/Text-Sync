@@ -8,7 +8,7 @@ using System.Threading;
 namespace TextSync
 {
     // Vad som används som referens för varje avsnitt
-    public enum SeasonRefMode { Auto = 0, Speech = 1, Combined = 2, AutoTimes = 3 }   // Auto = filmens textspår, annars bildtext, annars filmens ljud. AutoTimes = samma, men av bildtext används bara tiderna
+    public enum SeasonRefMode { Auto = 0, Speech = 1, Combined = 2, AutoTimes = 3, AutoCheck = 4 }   // Auto = filmens textspår, annars bildtext, annars filmens ljud. AutoTimes = samma, men av bildtext används bara tiderna. AutoCheck = samma, och texten kontrolleras mot talet med Whisper
 
     public class SeasonOptions
     {
@@ -57,8 +57,8 @@ namespace TextSync
         // Ett spår med bara tvingad text räcker inte som referens, så då används ljudet.
         public static RefChoice ChooseRef(string film, SeasonRefMode mode, bool whisperOk)
         {
-            bool auto = mode == SeasonRefMode.Auto || mode == SeasonRefMode.AutoTimes;
-            var c = new RefChoice { Mode = mode == SeasonRefMode.Combined || (auto && whisperOk) ? AudioMode.Combined : AudioMode.Speech };
+            bool auto = mode == SeasonRefMode.Auto || mode == SeasonRefMode.AutoTimes || mode == SeasonRefMode.AutoCheck;
+            var c = new RefChoice { Mode = mode == SeasonRefMode.Combined || mode == SeasonRefMode.AutoCheck || (auto && whisperOk) ? AudioMode.Combined : AudioMode.Speech };
             List<Audio.AudioStream> streams;
             if (MainForm.IsMkv(film))
             {
@@ -109,6 +109,7 @@ namespace TextSync
 
             List<Cue> refc = null;
             bool refIsText = true, truncated = false, hasText = true;   // hasText = false: bara tiderna i bildtexten gick att läsa
+            bool listened = false, checkFailed = false, split = false;   // Whisper-kontrollen av filmens text
             string how;
             if (!it.RefIsVideo)
             {
@@ -142,6 +143,27 @@ namespace TextSync
                     how = "filmens textspår (" + choice.Track + ")";
                     if (refc.Count < 5) refc = null;   // nästan tomt spår: använd ljudet i stället
                 }
+                if (refc != null && o.Ref == SeasonRefMode.AutoCheck)
+                {
+                    // samma kontroll som "+ Whisper-kontroll" i huvudfönstret. Går den inte att göra synkas avsnittet ändå, och det står på raden
+                    if (!hasText) { checkFailed = true; notes.Add("Whisper-kontrollen gjordes inte, eftersom texten i bilderna inte gick att läsa."); }
+                    else
+                        try
+                        {
+                            string wl;
+                            var words = Audio.GetWords(it.RefPath, choice.AudioIndex, (p, s) => { ct.ThrowIfCancellationRequested(); progress(40 + p * 40 / 100, s); }, ct, out wl);
+                            var chk = TextCheck.Check(refc, words);
+                            refc = chk.Corrected; listened = true; split = chk.Split;
+                            notes.Add(chk.Summary("filmens text"));
+                        }
+                        catch (Exception ex)
+                        {
+                            if (ex is OperationCanceledException || ct.IsCancellationRequested) throw;
+                            Log.Error("Säsong: Whisper-kontrollen misslyckades för " + it.RefPath, ex);
+                            checkFailed = true;
+                            notes.Add("Whisper-kontrollen gick inte att göra, så filmens text användes oförändrad: " + MainForm.Friendly(ex));
+                        }
+                }
                 if (refc == null)
                 {
                     var ar = Audio.GetReference(it.RefPath, new AudioRefOption { Mode = choice.Mode, AudioIndex = choice.AudioIndex },
@@ -159,9 +181,9 @@ namespace TextSync
             if (wrongLen != null) notes.Add(wrongLen);
             if (truncated) notes.Add("Filmen verkar vara ofullständig – bara en del av referensen kunde läsas.");
 
-            int basePct = refIsText ? 40 : 80;
+            int basePct = refIsText && !listened ? 40 : 80;
             bool meaning = o.Meaning && refIsText && hasText && Tools.MeaningReady();
-            int syncEnd = meaning ? 70 : 98;
+            int syncEnd = meaning ? (listened ? 88 : 70) : 98;
             var r = SyncEngine.Sync(refc, tgt, new SyncOptions { Mode = o.Mode, DetectFramerate = o.DetectFramerate },
                 (p, s) => { ct.ThrowIfCancellationRequested(); progress(basePct + p * (syncEnd - basePct) / 100, s); });
             ct.ThrowIfCancellationRequested();
@@ -226,10 +248,11 @@ namespace TextSync
                 byte[] bytes = Srt.Encode(Srt.ToSrt(output), Srt.SaveFormat, out cp, out replaced);
                 res.Run = getRun();   // omgången skapas först när något ska sparas
                 res.Entry = SeasonUndo.Write(res.Run, outPath, bytes, it.Title);
-                bool good = q.Verdict == Verdict.Good && wrongEp == null && wrongLen == null && !truncated;
+                bool good = q.Verdict == Verdict.Good && wrongEp == null && wrongLen == null && !truncated && !split;
                 res.State = unsure ? EpisodeState.Unsure : good ? EpisodeState.Good : EpisodeState.Check;
                 res.Text = unsure ? "✖ Osäkert – sparad ändå" : good ? "✔ Bra – sparad" : "⚠ Kontrollera – sparad";
                 if (capsDone) res.Text += ", stora bokstäver rättade";
+                if (checkFailed) res.Text += ", utan Whisper-kontroll";
                 detail.Add("Sparad: " + outPath);
                 if (!MainForm.SamePath(outPath, wanted))
                 {
