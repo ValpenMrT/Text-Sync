@@ -154,8 +154,12 @@ namespace TextSync
                 {
                     var t = f.Tracks.First(x => x.Number == track.Number);
                     priv = t.Private;
-                    packets = f.ReadPackets(t, p => progress(p / 2, "Läser bildtexten ur filmen… " + p + " %"), () => ct.IsCancellationRequested);
+                    // tiderna i filmens andra bildspår sparas på samma gång: Whisper-kontrollen kan ha nytta av dem (OtherTimes)
+                    var others = Others(f.Tracks, t.Number).Where(o => !File.Exists(CacheFile(path, o, ""))).ToList();
+                    var all = f.ReadPackets(new[] { t }.Concat(others).ToList(), p => progress(p / 2, "Läser bildtexten ur filmen… " + p + " %"), () => ct.IsCancellationRequested);
+                    packets = all[t.Number];
                     res.Truncated = f.Truncated;
+                    if (!f.Truncated && !ct.IsCancellationRequested) foreach (var o in others) SaveTimes(path, o, all[o.Number]);
                 }
             ct.ThrowIfCancellationRequested();
             var images = track != null && track.IsVobSub ? VobSub.Parse(packets, priv) : Pgs.Parse(packets);
@@ -210,6 +214,57 @@ namespace TextSync
                     return engine;
                 }, engine => { });
             if (failed >= 20) Array.Clear(texts, 0, texts.Length);
+        }
+
+        // Bildspåren som kan hjälpa Whisper-kontrollen: inte spåret som kontrolleras och inte tvingade (de har bara några få rader).
+        // Högst två, så att en Blu-ray med tjugo språk inte fyller minnet
+        static List<MkvTrack> Others(List<MkvTrack> tracks, ulong number)
+        {
+            return tracks.Where(t => t.IsSubtitle && t.IsImage && !t.Forced && t.Number != number).Take(2).ToList();
+        }
+
+        static List<Cue> SaveTimes(string path, MkvTrack t, List<PgsPacket> packets)
+        {
+            var cues = new List<Cue>();
+            try
+            {
+                cues = (t.IsVobSub ? VobSub.Parse(packets, t.Private) : Pgs.Parse(packets)).Select(i => new Cue(i.Start, i.End, Placeholder)).ToList();
+                Directory.CreateDirectory(CacheDir);
+                if (cues.Count > 0) Audio.SaveWhole(CacheFile(path, t, ""), cues);
+            }
+            catch (Exception ex) { Log.Info("Tiderna i " + t + " kunde inte läsas eller sparas: " + ex.Message); }
+            return cues;
+        }
+
+        // Tiderna i filmens bildspår utom spåret number (0 = alla). Tom lista om det inte finns några eller om de inte går att läsa
+        public static List<List<Cue>> OtherTimes(string path, ulong number, Action<int, string> progress, CancellationToken ct)
+        {
+            var res = new List<List<Cue>>();
+            if (!MainForm.IsMkv(path)) return res;
+            try
+            {
+                using (var f = new MkvFile(path))
+                {
+                    var left = new List<MkvTrack>();
+                    foreach (var t in Others(f.Tracks, number))
+                    {
+                        string cache = CacheFile(path, t, "");
+                        if (File.Exists(cache)) res.Add(Srt.Load(cache)); else left.Add(t);
+                    }
+                    if (left.Count > 0)
+                    {
+                        var all = f.ReadPackets(left, p => progress(p, "Läser tiderna i filmens bildtext… " + p + " %"), () => ct.IsCancellationRequested);
+                        ct.ThrowIfCancellationRequested();
+                        if (!f.Truncated) foreach (var t in left) res.Add(SaveTimes(path, t, all[t.Number]));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (ex is OperationCanceledException || ct.IsCancellationRequested) throw;
+                Log.Info("Tiderna i filmens bildtext gick inte att läsa, kontrollen görs utan dem: " + ex.Message);
+            }
+            return res.Where(c => c.Count > 0).ToList();
         }
 
         static string CacheFile(string path, MkvTrack track, string engine)

@@ -151,8 +151,8 @@ namespace TextSync
                         try
                         {
                             string wl;
-                            var words = Audio.GetWords(it.RefPath, choice.AudioIndex, (p, s) => { ct.ThrowIfCancellationRequested(); progress(40 + p * 40 / 100, s); }, ct, out wl);
-                            var chk = TextCheck.CheckFilm(refc, words, it.RefPath, choice.AudioIndex, (p, s) => progress(80, s), ct);
+                            var words = Audio.GetWords(it.RefPath, choice.AudioIndex, (p, s) => { ct.ThrowIfCancellationRequested(); progress(40 + p * 20 / 100, s); }, ct, out wl);
+                            var chk = TextCheck.CheckFilm(refc, words, it.RefPath, choice.AudioIndex, (p, s) => progress(60 + p * 20 / 100, s), ct, wl, choice.Track.Number);
                             refc = chk.Corrected; listened = true; split = chk.Split;
                             notes.Add(chk.Summary("filmens text"));
                         }

@@ -387,7 +387,7 @@ namespace TextSync
         // Vilket språk som talas, enligt Whisper (lyssnar bara på början, några sekunder). "" = gick inte att avgöra.
         public static string DetectLanguage(string wavPath, CancellationToken ct)
         {
-            var model = Tools.FindModel(Tools.ModelFor(WhisperDevice >= 0)) ?? Tools.FindModel(Tools.ModelTurbo) ?? Tools.FindModel(Tools.ModelSmall);
+            var model = Tools.WhisperModel(WhisperDevice >= 0);
             bool gpu = WhisperDevice >= 0 && Tools.FindWhisper(true) != null && Tools.GetSetting("gpuwhisperfailed", "") != "1";
             string exe = gpu ? Tools.FindWhisper(true) : Tools.FindWhisper(false) ?? Tools.FindWhisper(true);
             if (model == null || exe == null) return "";
@@ -403,22 +403,24 @@ namespace TextSync
             return lang;
         }
 
-        // lang = språket som Whisper ska skriva på (null = avgör själv), prompt = inledande text (null = ingen)
-        public static List<Cue> RunWhisper(string wavPath, double durationMs, Action<int> progress, CancellationToken ct, out string language, bool words, Action onCpuRetry, string lang0, string prompt)
+        // lang = språket som Whisper ska skriva på (null = avgör själv), prompt = inledande text (null = ingen).
+        // again = den andra lyssningen: utan taldetektering, som annars tar bort svagt tal, och utan minne av det som redan skrivits
+        // (-mc 0), som annars får Whisper att upprepa sig. Av raderna som missades hördes då 59–80 %, mot 30–47 % med minnet (mätt 2026-12-27)
+        public static List<Cue> RunWhisper(string wavPath, double durationMs, Action<int> progress, CancellationToken ct, out string language, bool words, Action onCpuRetry, string lang0, string prompt, bool again = false)
         {
             language = "";
-            var model = Tools.FindModel(Tools.ModelFor(WhisperDevice >= 0)) ?? Tools.FindModel(Tools.ModelTurbo) ?? Tools.FindModel(Tools.ModelSmall);
-            if (model == null) throw new UserMessageException("Språkmodellen för Whisper saknas. Försök synka igen – Text Sync erbjuder då att ladda ner den.");
+            if (Tools.WhisperModel(true) == null) throw new UserMessageException("Språkmodellen för Whisper saknas. Försök synka igen – Text Sync erbjuder då att ladda ner den.");
             string outBase = Path.Combine(Path.GetTempPath(), "TextSync_w_" + Guid.NewGuid().ToString("N"));
             string lang = lang0 ?? "";
             var rxLang = new Regex(@"auto-detected language:\s*([a-z]{2,3})");
             var rxProg = new Regex(@"progress\s*=\s*(\d+)%");
             int threads = Math.Max(1, Math.Min(16, Environment.ProcessorCount - 2));
             // Silero-taldetektering i Whisper: färre grova tidsfel och snabbare (testat mot facit). -dev: valt grafikkort
-            string vad = Tools.FindModel(Tools.SileroVad);
-            string args = "-m " + Q(AnsiSafePath(model)) + " -f " + Q(AnsiSafePath(wavPath)) + " -l " + (string.IsNullOrEmpty(lang0) ? "auto" : lang0) +
+            string vad = again ? null : Tools.FindModel(Tools.SileroVad);
+            // modellen följer var Whisper körs: går grafikkortet inte att använda ska inte processorn få en för tung modell
+            Func<string, string> args = model => "-m " + Q(AnsiSafePath(model)) + " -f " + Q(AnsiSafePath(wavPath)) + " -l " + (string.IsNullOrEmpty(lang0) ? "auto" : lang0) +
                 (prompt != null ? " --prompt " + Q(prompt) : "") + (words ? " -ml 1 -sow" + DtwArg(model) : "") +
-                (vad != null ? " --vad -vm " + Q(AnsiSafePath(vad)) : "") + " -osrt -of " + Q(AnsiSafePath(outBase)) + " -pp -t " + threads;
+                (vad != null ? " --vad -vm " + Q(AnsiSafePath(vad)) : "") + (again ? " -mc 0" : "") + " -osrt -of " + Q(AnsiSafePath(outBase)) + " -pp -t " + threads;
             bool gpuFailed = false;
             Action<string> onLine = l =>
             {
@@ -429,14 +431,21 @@ namespace TextSync
             int code = -1;
             bool done = false;
             // valt grafikkort först (snabbt); fungerar det inte används processorn
+            Environment.SetEnvironmentVariable("CUDA_DEVICE_ORDER", "PCI_BUS_ID");   // samma nummer på korten som i nvidia-smi
             var tries = new List<bool>();
-            if (WhisperDevice >= 0) tries.Add(true);
+            if (WhisperDevice >= 0)
+            {
+                // är grafikminnet upptaget av ett annat program används processorn den här gången, utan att kortet räknas som trasigt
+                int free = Tools.FreeGpuMb(WhisperDevice);
+                if (free < 0 || free >= Tools.NeedGpuMb) tries.Add(true);
+                else { gpuFailed = true; Log.Info("Grafikkort " + WhisperDevice + " har bara " + free + " MB ledigt minne, Whisper behöver " + Tools.NeedGpuMb + " MB"); }
+            }
             tries.Add(false);
             foreach (bool gpu in tries)
             {
                 string exe = Tools.FindWhisper(gpu) ?? (gpu ? null : Tools.FindWhisper(true));
                 if (exe == null) continue;
-                string a = args + (gpu ? " -dev " + WhisperDevice : " -ng");
+                string a = args(Tools.WhisperModel(gpu)) + (gpu ? " -dev " + WhisperDevice : " -ng");
                 Log.Info("Whisper på " + (gpu ? "grafikkort " + WhisperDevice : "processorn"));
                 if (!gpu && gpuFailed && onCpuRetry != null) { onCpuRetry(); progress(0); }
                 try { code = Run(exe, a, onLine, ct, out tail); }
@@ -491,7 +500,7 @@ namespace TextSync
             return res;
         }
         // Visas när Whisper börjar om på processorn, så att det syns varför förloppet gick tillbaka
-        const string CpuRetryText = "Grafikkortet fungerade inte – Whisper börjar om på processorn (tar längre tid)… ";
+        const string CpuRetryText = "Grafikkortet gick inte att använda – Whisper körs på processorn (tar längre tid)… ";
 
         // ---------------------------------------------------------- hela kedjan, med cache
         static string CacheKey(string file, int audioIndex)
@@ -505,7 +514,13 @@ namespace TextSync
         // Finns Whisper-resultatet redan i cachen? (då går det snabbt även utan grafikkort)
         public static bool HasWhisperCache(string file, int audioIndex, bool words)
         {
-            try { return File.Exists(Path.Combine(CacheDir, CacheKey(file, audioIndex) + (words ? ".words.srt" : ".whisper.srt"))); }
+            try
+            {
+                string key = CacheKey(file, audioIndex);
+                // i ordläge ska också den andra lyssningen vara gjord (GetWordsAgain)
+                return words ? File.Exists(Path.Combine(CacheDir, key + ".words.srt")) && Directory.GetFiles(CacheDir, key + ".again_*.srt").Length > 0
+                    : File.Exists(Path.Combine(CacheDir, key + ".whisper.srt"));
+            }
             catch { return false; }
         }
 
@@ -598,10 +613,84 @@ namespace TextSync
                 var words = RunWhisper(wav, dur, p => progress(30 + p * 65 / 100, phase + p + " %"), ct, out language, true, () => phase = CpuRetryText);
                 Srt.Save(wFile, words);
                 File.WriteAllText(langFile, language);
+                // talet behövs strax i kontrollen: hitta det medan ljudet ändå är uppläst
+                string vadFile = Path.Combine(CacheDir, key + ".tal.txt");
+                if (!File.Exists(vadFile)) try { progress(95, "Letar efter tal i ljudet…"); SaveIv(vadFile, DetectSpeech(wav, ct)); } catch (Exception ex) { if (ex is OperationCanceledException) throw; Log.Info("Talet kunde inte läsas i förväg: " + ex.Message); }
                 Log.Info("Whisper ordläge klar på " + sw.Elapsed.TotalSeconds.ToString("0") + " s, " + words.Count + " ord, språk " + language);
                 return words;
             }
             finally { try { File.Delete(wav); } catch { } }
+        }
+
+        // Den andra lyssningen: bara ställena i spans, ihopklippta med två sekunders tystnad emellan. Whisper hör då mer än när hela filmen
+        // spelas en gång till (mätt 2026-12-27). Sparas per film, ljudspår och ställen. Orden får sina tider i filmen
+        public static List<Cue> GetWordsAgain(string file, int audioIndex, List<Iv> spans, string language, Action<int, string> progress, CancellationToken ct)
+        {
+            Directory.CreateDirectory(CacheDir);
+            string key = CacheKey(file, audioIndex), places;
+            using (var sha = SHA1.Create())
+                places = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(string.Join(" ", spans.Select(s => (long)s.S + "-" + (long)s.E))))).Replace("-", "").Substring(0, 10);
+            string cache = Path.Combine(CacheDir, key + ".again_" + places + ".srt");
+            if (File.Exists(cache)) return Srt.Load(cache, 65001);
+            int ch; double dur; string alang;
+            progress(0, "Undersöker ljudspåret…");
+            Probe(file, audioIndex, out ch, out dur, out alang, ct);
+            string wav = Path.Combine(Path.GetTempPath(), "TextSync_" + key + "_a.wav"), clip = Path.Combine(Path.GetTempPath(), "TextSync_" + key + "_b.wav");
+            try
+            {
+                ExtractWav(file, audioIndex, ch, dur, wav, p => progress(p * 30 / 100, "Läser ljudet ur filmen… " + p + " %"), ct);
+                List<KeyValuePair<double, Iv>> map;
+                short[] cut = CutSpans(ReadWav(wav), spans, out map);
+                if (map.Count == 0) return new List<Cue>();
+                WriteWav(clip, cut, 0, cut.Length);
+                var sw = Stopwatch.StartNew();
+                string l, phase = "Whisper lyssnar en gång till där orden inte hördes… ";
+                var heard = RunWhisper(clip, cut.Length * 1000.0 / Rate, p => progress(30 + p * 70 / 100, phase + p + " %"), ct, out l, true, () => phase = CpuRetryText,
+                    string.IsNullOrEmpty(language) ? null : language, null, true);
+                var words = FromClip(heard, map);
+                SaveWhole(cache, words);
+                Log.Info("Whisper lyssnade en gång till på " + map.Count + " ställen (" + (cut.Length / Rate / 60) + " min) på " + sw.Elapsed.TotalSeconds.ToString("0") + " s: " + words.Count + " ord");
+                return words;
+            }
+            finally { try { File.Delete(wav); } catch { } try { File.Delete(clip); } catch { } }
+        }
+
+        // Sparar i cachen via en tillfällig fil, så att en halv fil aldrig blir kvar om disken tar slut
+        public static void SaveWhole(string path, List<Cue> cues)
+        {
+            string tmp = path + ".tmp";
+            try { Srt.Save(tmp, cues); if (File.Exists(path)) File.Delete(path); File.Move(tmp, path); }
+            finally { try { File.Delete(tmp); } catch { } }
+        }
+
+        // map: var i klippet (ms) varje ställe börjar, och stället i filmen
+        public static short[] CutSpans(short[] all, List<Iv> spans, out List<KeyValuePair<double, Iv>> map)
+        {
+            map = new List<KeyValuePair<double, Iv>>();
+            var parts = new List<int[]>(); int total = 0;
+            foreach (var s in spans)
+            {
+                int from = (int)Math.Max(0, Math.Min(all.Length, s.S * Rate / 1000)), to = (int)Math.Max(0, Math.Min(all.Length, s.E * Rate / 1000));
+                if (to <= from) continue;
+                map.Add(new KeyValuePair<double, Iv>(total * 1000.0 / Rate, new Iv(from * 1000.0 / Rate, to * 1000.0 / Rate)));
+                parts.Add(new[] { from, to - from, total }); total += to - from + 2 * Rate;
+            }
+            var res = new short[total];
+            foreach (var p in parts) Array.Copy(all, p[0], res, p[2], p[1]);
+            return res;
+        }
+
+        // Orden i klippet → tider i filmen. Ord i tystnaden mellan ställena är påhittade och tas bort
+        public static List<Cue> FromClip(List<Cue> heard, List<KeyValuePair<double, Iv>> map)
+        {
+            var res = new List<Cue>();
+            foreach (var c in heard.OrderBy(c => c.Start))
+            {
+                int k = map.Count - 1; while (k > 0 && map[k].Key > c.Start) k--;
+                double t = c.Start - map[k].Key + map[k].Value.S;
+                if (t <= map[k].Value.E) res.Add(new Cue(t, t + Math.Max(50, c.End - c.Start), c.Text));
+            }
+            return res;
         }
 
         // Texten ur ljudet som användaren har rättat och sparat (Spara SRT…) kommer programmet ihåg per film och ljudspår,

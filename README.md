@@ -19,6 +19,16 @@ En hel säsong: klicka **Hel säsong…** och dra in mappen. Blir det inte bra t
 
 Text Sync skriver aldrig över en fil. Finns `Filmnamn.sv.srt` redan sparas den synkade texten som `Filmnamn.synkad.sv.srt`.
 
+### Vad datorn behöver
+| | Krav | Rekommenderas för synk mot filmens ljud |
+|---|---|---|
+| Windows | 10 eller 11, 64 bitar | 11 |
+| Minne | 4 GB | 8 GB eller mer |
+| Grafikkort | inget särskilt | NVIDIA med minst 4 GB minne, GTX 900 eller nyare, drivrutin 527 eller senare |
+| Ledigt på disken | några MB | 4 GB medan verktygen hämtas, sedan 0,6–1,4 GB |
+
+Att synka mot en undertext går fort på alla sådana datorer. Grafikkortet spelar bara roll när Whisper lyssnar på filmen. Utan ett NVIDIA-kort används processorn, och det tar längre tid. Under **Inställningar** står vad just din dator använder.
+
 **Mer hjälp:** klicka **Hjälp** i programmet.
 **Problem?** Klicka **Hjälp**, öppna loggmappen och skicka `log.txt` till den som gav dig programmet.
 
@@ -39,7 +49,7 @@ Det skapar `Build\TextSync-<version>.exe`, till exempel `Build\TextSync-2.4.exe`
 
 - **Lägg in i MKV…** kräver [MKVToolNix](https://mkvtoolnix.download/). Det behövs bara för den knappen.
 - Inställningen **Jämför också vad raderna betyder** behöver llama.cpp och språkmodellen bge-m3, cirka 0,5 GB. Programmet frågar och laddar ner dem första gången, till samma mapp som verktygen nedan.
-- Ljudsynk och Whisper behöver ffmpeg, whisper.cpp och en språkmodell. Programmet frågar och laddar ner dem första gången, och kontrollerar varje fil mot en SHA-256-summa. De hamnar i `%LOCALAPPDATA%\TextSync\tools`, cirka 1,4 GB med NVIDIA-grafikkort och 0,6 GB med processorn (det som hämtas följer valet i listan Grafikkort). Loggen och cachen ligger också i `%LOCALAPPDATA%\TextSync`, liksom mappen `undo` med det som behövs för att återställa en säsongssynk.
+- Ljudsynk och Whisper behöver ffmpeg, whisper.cpp och en språkmodell. Programmet frågar och laddar ner dem första gången, och kontrollerar varje fil mot en SHA-256-summa. De hamnar i `%LOCALAPPDATA%\TextSync\tools`, cirka 1,4 GB med NVIDIA-grafikkort och 0,6–0,7 GB med processorn (det som hämtas följer valet i listan Grafikkort och datorns processor). Loggen och cachen ligger också i `%LOCALAPPDATA%\TextSync`, liksom mappen `undo` med det som behövs för att återställa en säsongssynk.
 
 ### Testa
 ```

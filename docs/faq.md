@@ -177,7 +177,7 @@ Synka mot filmens **ljud** i stället. Välj i listan **Referens** under filnamn
 - **Ljud A+B – kombinerat:** säkrast. Rekommenderas när verktygen finns.
 - **Ljud C – text ur ljudet:** nytt. Whisper eller Parakeet (valet görs i Inställningar) skriver ner vad som sägs som en riktig undertext, och din text synkas mot den. Eftersom referensen då är en text fungerar förslagen om radindelning och betydelsejämförelsen, som inte går mot A, B och A+B. I ett provat avsnitt blev synken ungefär lika bra som med A+B.
 
-Första gången laddar Text Sync ner de gratisverktyg som behövs. Programmet frågar först och visar hur stort det är. Vad som hämtas beror på valet i listan **Grafikkort**: cirka 1,4 GB med NVIDIA-grafikkort och cirka 0,6 GB med processorn. Medan det laddas ner behövs ungefär dubbelt så mycket ledigt utrymme. Finns det inte säger programmet till innan något hämtas. Efter en Whisper-synk kan du också spara den igenkända texten som en egen undertext med **Spara igenkänd text…**. Den är automatisk och kan innehålla fel.
+Första gången laddar Text Sync ner de gratisverktyg som behövs. Programmet frågar först och visar hur stort det är. Vad som hämtas beror på valet i listan **Grafikkort**: cirka 1,4 GB med NVIDIA-grafikkort och cirka 0,6–0,7 GB med processorn. Medan det laddas ner behövs ungefär dubbelt så mycket ledigt utrymme. Finns det inte säger programmet till innan något hämtas. Efter en Whisper-synk kan du också spara den igenkända texten som en egen undertext med **Spara igenkänd text…**. Den är automatisk och kan innehålla fel.
 
 **Jag har ingen undertext alls till filmen. Kan programmet skriva en?**
 Ja, på filmens eget språk. Dra in filmen i ruta 1 och klicka **Skapa text ur ljudet (film utan text)…** under listan Referens. Programmet lyssnar på filmen och skriver ner vad som sägs, och delar in det i undertextrader om högst två rader à 42 tecken.
@@ -193,7 +193,10 @@ I **Inställningar** väljer du vad som lyssnar, under **Text ur ljudet skrivs m
 Programmet översätter inte. En engelsk film får engelsk text. När du sedan synkar en svensk SRT mot samma film och väljer **Ljud C** i listan Referens används texten du rättade och sparade, inte Whispers orättade. Under **Detaljer** står vilken som användes.
 
 **Kan Whisper kontrollera att filmens engelska textspår går i takt?**
-Ja. Välj "Spår N … + Whisper-kontroll" i listan **Referens**. Whisper lyssnar ord för ord, och delar av textspåret som ligger mer än ungefär 1 s fel rättas innan din svenska text synkas. Under **Detaljer** i resultatet står hur mycket som kontrollerades och vad som rättades. Det tar ungefär 1 minut per avsnitt med NVIDIA-grafikkort. Välj grafikkort i listan bredvid.
+Ja. Välj "Spår N … + Whisper-kontroll" i listan **Referens**. Whisper lyssnar ord för ord, och delar av textspåret som ligger mer än ungefär 1 s fel rättas innan din svenska text synkas. Under **Detaljer** i resultatet står hur mycket som kontrollerades och vad som rättades. Välj grafikkort i listan bredvid.
+- **Där inget hördes lyssnar Whisper en gång till**, bara på de ställena. Med NVIDIA-grafikkort tar hela kontrollen ungefär 2–3 minuter per avsnitt och upp till tio minuter för en lång film, första gången.
+- **Har filmen också bildbaserad text** (från Blu-ray eller dvd) på ett annat språk får dess tider hjälpa till, även i scener där inget hördes. Då läses hela filmen en gång till, och det kan ta några minuter. Under **Detaljer** står hur många rader som rättades så.
+- Rader som inget talar för att flytta lämnas som de är. Alla fel går därför inte att hitta.
 
 **Filmen har ingen engelsk text, men jag har en engelsk SRT som inte går i takt. Kan den användas?**
 Ja. Klicka **Lägg till undertext på filmens originalspråk (SRT)…** under filnamnet i ruta 1, eller dra in filmen och båda SRT-filerna samtidigt. Den svenska texten hamnar i ruta 2 och den engelska blir originaltext. Den engelska synkas först mot filmens ljud och kontrolleras ord för ord med Whisper. Sedan synkas den svenska mot den. Den synkade engelska texten kan du spara med **Spara synkad originaltext…**. SRT-filen måste vara på samma språk som filmens ljud.
@@ -202,7 +205,18 @@ Ja. Klicka **Lägg till undertext på filmens originalspråk (SRT)…** under fi
 Då visas listan **Ljudspår** under filnamnet i ruta 1 när du synkar mot ljudet eller använder Whisper-kontroll. Engelska väljs först, annars filmens standardspår, men aldrig ett kommentarspår eller syntolkning om det finns något annat. Välj spåret där skådespelarna pratar filmens originalspråk.
 
 **Varför syns inte mitt grafikkort i listan Grafikkort?**
-Whisper kan bara använda NVIDIA-grafikkort från ungefär 2014 och senare, med en drivrutin från december 2022 eller senare (version 527). Uppdatera drivrutinen från NVIDIA:s webbplats. Annars körs Whisper på processorn, vilket tar längre tid. Står det att grafikkortet inte fungerade under synken, börjar Whisper om på processorn automatiskt.
+Whisper kan bara använda NVIDIA-grafikkort från ungefär 2014 och senare, med minst 2 GB minne och en drivrutin från december 2022 eller senare (version 527). Uppdatera drivrutinen från NVIDIA:s webbplats. Annars körs Whisper på processorn, vilket tar längre tid. Står det under synken att grafikkortet inte gick att använda körs Whisper på processorn automatiskt.
+
+**Vilken dator behöver jag, och vilken språkmodell används?**
+Windows 10 eller 11 (64 bitar) räcker för att synka mot en undertext. För synk mot filmens ljud rekommenderas 8 GB minne, 4 GB ledigt på disken medan verktygen hämtas och ett NVIDIA-grafikkort med minst 4 GB minne (GTX 900 eller nyare). Kort med 2 GB kan räcka, men då får inga andra tunga program vara igång.
+
+Programmet väljer själv:
+- **NVIDIA-grafikkort med minst 2 GB minne:** den större språkmodellen (large-v3-turbo), på grafikkortet. En film på två timmar tar ungefär fyra minuter att lyssna igenom med ett RTX A2000.
+- **Snabb processor (16 trådar och 16 GB minne eller mer):** samma modell, på processorn.
+- **Andra datorer:** den mindre modellen (small), på processorn.
+- Är en språkmodell redan hämtad används den. Är grafikkortets minne upptaget av till exempel ett spel körs Whisper på processorn den gången.
+
+Under **Inställningar**, **Din dator och systemkrav**, står vad som gäller på din dator.
 
 **Kan programmet jämföra vad raderna betyder, inte bara när de visas?**
 Ja, som ett val. Klicka **Inställningar** och kryssa i **Jämför också vad raderna betyder**. Efter den vanliga synken paras då varje rad ihop med den rad i referenstexten som betyder samma sak, till exempel "Var är han?" med "Where is he?". Visar flera rader i följd att texten ligger fel flyttas de dit. Rader som redan ligger rätt rörs inte.

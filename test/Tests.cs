@@ -992,8 +992,12 @@ namespace TextSync
 
             // ---- grafikkort, ljudspår, Whisper-kontroll, sökvägar (product-check 2026-11-09)
             {
-                var g = Tools.ParseNvidiaSmi("0, NVIDIA RTX A2000 Laptop GPU, 8.6, 560.94\r\n1, NVIDIA GeForce GTX 680, 3.0, 470.10\r\n2, Quadro M2000, 5.2, 470.05\r\nField \"compute_cap\" is not a valid field to query.\r\n");
-                Check("Grafikkort: bara kort med compute capability 5.0 och drivrutin 527 eller senare listas", g.Count == 1 && g[0].Key == 0 && g[0].Value == "NVIDIA RTX A2000 Laptop GPU");
+                var g = Tools.ParseNvidiaSmi("0, NVIDIA RTX A2000 Laptop GPU, 8188 MiB, 8.6, 560.94\r\n1, NVIDIA GeForce GTX 680, 2048 MiB, 3.0, 470.10\r\n2, Quadro M2000, 4096 MiB, 5.2, 470.05\r\n3, NVIDIA GeForce GTX 750, 1024 MiB, 5.0, 560.94\r\n4, Okänt minne, [N/A], 8.6, 560.94\r\nField \"compute_cap\" is not a valid field to query.\r\n");
+                Check("Grafikkort: bara kort med compute capability 5.0, drivrutin 527 och 2 GB minne eller mer listas", g.Count == 2 && g[0].Key == 0 && g[0].Value == "NVIDIA RTX A2000 Laptop GPU, 8 GB" && g[1].Value == "Okänt minne");
+                Check("Språkmodell efter datorn: turbo på grafikkort och snabb processor, small på en vanlig processor eller med lite minne",
+                    Tools.ModelFor(true, 4, 8) == Tools.ModelTurbo && Tools.ModelFor(false, 20, 32) == Tools.ModelTurbo && Tools.ModelFor(false, 8, 32) == Tools.ModelSmall && Tools.ModelFor(false, 20, 8) == Tools.ModelSmall);
+                string cGpu = Tools.ComputerText(g, 0, 8, 16), cCpu = Tools.ComputerText(g, -1, 8, 16), cNone = Tools.ComputerText(new List<KeyValuePair<int, string>>(), -1, 4, 4);
+                Check("Inställningar: datorns grafikkort och språkmodell beskrivs som de används", cGpu.Contains("RTX A2000") && cGpu.Contains("turbo") && cCpu.Contains("Processorn är vald") && cCpu.Contains("small") && cNone.Contains("Inget NVIDIA") && cNone.Contains("4 GB minne"));
                 Check("Grafikkort: gammal drivrutin utan compute_cap ger inga kort (Whisper körs på processorn)", Tools.ParseNvidiaSmi("Field \"compute_cap\" is not a valid field to query.").Count == 0);
 
                 Func<string, string, bool, Audio.AudioStream> A = (l, nm, d) => new Audio.AudioStream { Language = l, Name = nm, Default = d, Commentary = Audio.LooksLikeCommentary(nm) };
@@ -2036,6 +2040,29 @@ namespace TextSync
                 try { TextCheck.CheckFilm(late(8), heard, noFilm, 0, (pc, st) => { }, System.Threading.CancellationToken.None); } catch (Exception) { threw = true; }
                 Check("Whisper-kontroll: går talet inte att läsa klarar sig en rätt text, och ingen rättning görs", okRes.Regions.Count == 0 && okRes.Anchored > 100 && threw);
                 // en enda rad som är fel är för lite för att lita på: den lämnas
+                // en scen utan hörda ord, där texten är fel: bara bildtextens tider kan rätta den. Ojämna avstånd, som i en riktig film
+                {
+                    var jit = Enumerable.Range(0, 120).Select(i => i * 5000 + (i * 7919 % 13) * 170.0).ToArray();
+                    var film = jit.Select((s, i) => new Cue(s, s + 1800, "alfa" + i + " beta" + i + " gamma" + i)).ToList();
+                    var said = film.Where((c, i) => i < 50 || i >= 62).SelectMany(c => c.Text.Split(' ').Select((w, k) => new Cue(c.Start + k * 400, c.Start + k * 400 + 300, w))).ToList();
+                    var voice = film.Select(c => new Iv(c.Start, c.End)).ToList();
+                    Func<int, int, double, List<Cue>> moved = (a, b, d) => film.Select((c, i) => i >= a && i < b ? new Cue(c.Start + d, c.End + d, c.Text) : c.Clone()).ToList();
+                    Func<List<Cue>, List<Cue>, int> off = (txt, image) => { var c = TextCheck.Check(txt, said, voice, image == null ? null : new List<List<Cue>> { image }).Corrected; return c.Where((q, i) => Math.Abs(q.Start - film[i].Start) > 300).Count(); };
+                    var wrongText = moved(52, 60, 2500); var img = film.Select(c => new Cue(c.Start + 40, c.End, Ocr.Placeholder)).ToList();
+                    int alone = off(wrongText, null), helped = off(wrongText, img), odd1 = off(film, moved(20, 40, 3000)), same = off(moved(20, 40, 3000), moved(20, 40, 3000)), few = off(wrongText, img.Take(10).ToList()), deafImg = off(film, moved(51, 61, 2500));
+                    Console.WriteLine("Bildtexten som hjälp, rader fel efteråt: utan " + alone + ", med " + helped + ", fel i bildtexten " + odd1 + ", samma fel i båda " + same + ", för få bilder " + few);
+                    Check("Whisper-kontroll: tiderna i bildtexten rättar en scen där inget hördes", alone >= 6 && helped == 0);
+                    Check("Whisper-kontroll: en bildtext som är fel flyttar inga rätta rader, och hindrar ingen rättning", odd1 == 0 && deafImg == 0 && same == 0 && few == alone);
+                    // den andra lyssningen: rätt ställen, rätt tider tillbaka och inga dubbletter
+                    var un = TextCheck.Unheard(film, said);
+                    Check("Andra lyssningen: bara ställena där orden inte hördes", un.Count == 1 && un[0].S <= film[50].Start && un[0].E >= film[61].End && un[0].E < film[64].End && TextCheck.Unheard(film.Take(50).ToList(), said).Count == 0);
+                    var pcm = Enumerable.Range(0, 16000 * 10).Select(i => (short)(i / 16)).ToArray(); List<KeyValuePair<double, Iv>> map;
+                    var cut = Audio.CutSpans(pcm, new List<Iv> { new Iv(1000, 2000), new Iv(9000, 20000), new Iv(30000, 31000) }, out map);
+                    var inFilm = Audio.FromClip(new List<Cue> { new Cue(500, 700, "ett"), new Cue(1500, 1700, "tystnad"), new Cue(3250, 3300, "två") }, map);
+                    Check("Andra lyssningen: orden får tillbaka sina tider i filmen, och ord i tystnaden tas bort", cut.Length == 16000 * 6 && map.Count == 2 && cut[0] == 1000 && cut[16000 * 3] == 9000 && inFilm.Count == 2 && inFilm[0].Start == 1500 && inFilm[1].Start == 9250);
+                    var add = TextCheck.AddHeard(new List<Cue> { new Cue(1000, 1200, "Hej") }, new List<Cue> { new Cue(1500, 1700, "hej"), new Cue(5000, 5200, "hej"), new Cue(1500, 1600, "du") });
+                    Check("Andra lyssningen: ett ord som redan hördes läggs inte till igen", add.Count == 3);
+                }
                 Check("Whisper-kontroll: en ensam avvikande rad ger ingen rättning", TextCheck.Check(late(1), heard).Regions.Count == 0);
                 var mess = line.Select((c, i) => { double d = (i * 7919 % 23 - 11) * 1700; return new Cue(c.Start + d, c.End + d, c.Text); }).ToList();
                 var odd = TextCheck.Check(mess, heard);

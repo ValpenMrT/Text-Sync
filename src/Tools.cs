@@ -143,6 +143,37 @@ namespace TextSync
 
         // Whisper-versionen är byggd för CUDA 12.4: kräver kort från Maxwell (compute capability 5.0) och drivrutin 527 eller senare.
         const double MinComputeCap = 5.0, MinDriver = 527;
+        // Turbo-modellen tar knappt 1 GB grafikminne (mätt 2026-12-27: 953 MB). NeedGpuMb ska vara ledigt när Whisper startar, och kort
+        // med mindre än MinGpuMb används inte alls, eftersom Windows och skärmen också behöver sitt. ("2 GB" visas ibland som 1999 MB)
+        const int MinGpuMb = 1900;
+        public const int NeedGpuMb = 1100;
+
+        // Ledigt minne på kortet i MB, -1 = okänt
+        public static int FreeGpuMb(int device)
+        {
+            try
+            {
+                string smi = Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe");
+                if (!File.Exists(smi)) return -1;
+                var psi = new System.Diagnostics.ProcessStartInfo(smi, "--id=" + device + " --query-gpu=memory.free --format=csv,noheader,nounits")
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+                using (var p = System.Diagnostics.Process.Start(psi))
+                {
+                    var read = p.StandardOutput.ReadToEndAsync(); int mb;
+                    if (!read.Wait(5000)) { try { p.Kill(); } catch { } return -1; }
+                    return int.TryParse(read.Result.Trim(), out mb) ? mb : -1;
+                }
+            }
+            catch (Exception ex) { Log.Info("Ledigt grafikminne gick inte att läsa: " + ex.Message); return -1; }
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern bool GetPhysicallyInstalledSystemMemory(out long kb);
+        // Datorns minne i GB, 0 = okänt
+        public static int RamGb()
+        {
+            long kb; try { return GetPhysicallyInstalledSystemMemory(out kb) ? (int)(kb / 1048576) : 0; } catch { return 0; }
+        }
 
         // NVIDIA-kort som Whisper (CUDA) kan använda: (index, namn). Intel/AMD-grafik stöds inte av den här Whisper-versionen.
         // För gamla kort och drivrutiner tas bort (skrivs i loggen). nvidia-smi får högst 5 s, så att en hängande drivrutin inte stoppar programmet.
@@ -153,7 +184,7 @@ namespace TextSync
             {
                 string smi = Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe");
                 if (!File.Exists(smi)) return res;
-                var psi = new System.Diagnostics.ProcessStartInfo(smi, "--query-gpu=index,name,compute_cap,driver_version --format=csv,noheader")
+                var psi = new System.Diagnostics.ProcessStartInfo(smi, "--query-gpu=index,name,memory.total,compute_cap,driver_version --format=csv,noheader")
                 { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
                 using (var p = System.Diagnostics.Process.Start(psi))
                 {
@@ -172,7 +203,7 @@ namespace TextSync
             return res;
         }
 
-        // Rader som "0, NVIDIA RTX A2000, 8.6, 560.94". Gamla drivrutiner känner inte till compute_cap och ger då bara ett felmeddelande, alltså inga kort.
+        // Rader som "0, NVIDIA RTX A2000, 8192 MiB, 8.6, 560.94". Gamla drivrutiner känner inte till compute_cap och ger då bara ett felmeddelande, alltså inga kort.
         public static List<KeyValuePair<int, string>> ParseNvidiaSmi(string output)
         {
             var res = new List<KeyValuePair<int, string>>();
@@ -181,14 +212,16 @@ namespace TextSync
             {
                 var parts = line.Split(',').Select(s => s.Trim()).ToArray();
                 int i; double cc, drv;
-                if (parts.Length < 4 || !int.TryParse(parts[0], out i)) continue;
-                string name = string.Join(", ", parts.Skip(1).Take(parts.Length - 3));
+                if (parts.Length < 5 || !int.TryParse(parts[0], out i)) continue;
+                string name = string.Join(", ", parts.Skip(1).Take(parts.Length - 4));
                 string ccs = parts[parts.Length - 2], drvs = parts[parts.Length - 1];
                 if (!double.TryParse(ccs, System.Globalization.NumberStyles.Float, inv, out cc) || !double.TryParse(drvs.Split('.')[0], System.Globalization.NumberStyles.Integer, inv, out drv))
                 { Log.Info("Grafikkort " + i + " (" + name + ") hoppas över: okänd version (" + ccs + ", " + drvs + ")"); continue; }
                 if (cc < MinComputeCap) { Log.Info("Grafikkort " + i + " (" + name + ") är för gammalt för Whisper (compute capability " + ccs + ")"); continue; }
                 if (drv < MinDriver) { Log.Info("Grafikkort " + i + " (" + name + "): drivrutinen " + drvs + " är för gammal för Whisper (behöver " + MinDriver + " eller senare)"); continue; }
-                res.Add(new KeyValuePair<int, string>(i, name));
+                int mb; bool known = int.TryParse(parts[parts.Length - 3].Split(' ')[0], out mb);   // "[N/A]" på en del kort: då får det prövas
+                if (known && mb < MinGpuMb) { Log.Info("Grafikkort " + i + " (" + name + ") har för lite minne för Whisper (" + mb + " MB, behöver " + MinGpuMb + " MB)"); continue; }
+                res.Add(new KeyValuePair<int, string>(i, known && !name.Contains("GB") ? name + ", " + Math.Round(mb / 1024.0) + " GB" : name));
             }
             return res;
         }
@@ -274,8 +307,30 @@ namespace TextSync
             return new System.Drawing.Rectangle(x, y, w, h);
         }
 
-        // Språkmodell efter var Whisper körs: turbo på grafikkortet (bäst), small på processorn (snabbare där)
-        public static ToolPackage ModelFor(bool gpu) { return gpu ? ModelTurbo : ModelSmall; }
+        // Språkmodell efter datorn: turbo på grafikkortet (den tar inte mer grafikminne än small, och hör bättre) och på en snabb
+        // processor, annars small. Den fullstora large-v3 provades 2026-12-27: långsammare, och den hörde inte mer på de svåra ställena
+        public static ToolPackage ModelFor(bool gpu) { return ModelFor(gpu, Environment.ProcessorCount, RamGb()); }
+        public static ToolPackage ModelFor(bool gpu, int threads, int ramGb) { return gpu || (threads >= FastThreads && ramGb >= FastRamGb) ? ModelTurbo : ModelSmall; }
+        const int FastThreads = 16, FastRamGb = 16;
+
+        // Språkmodellen som används: den som passar datorn, annars den som redan är hämtad. null = ingen finns
+        public static string WhisperModel(bool gpu) { return FindModel(ModelFor(gpu)) ?? FindModel(ModelTurbo) ?? FindModel(ModelSmall); }
+
+        // Till Inställningar: vad den här datorn har, och vad Whisper använder. gpus = korten som Whisper kan använda, device = valt kort (-1 = processorn)
+        public static string ComputerText(List<KeyValuePair<int, string>> gpus, int device, int threads, int ramGb, Func<bool, string> installed = null)
+        {
+            string gpu = gpus.Where(g => g.Key == device).Select(g => g.Value).FirstOrDefault();
+            string has = installed != null ? installed(gpu != null) : null;   // en modell som redan är hämtad används
+            string model = (has != null ? has.Contains("turbo") : ModelFor(gpu != null, threads, ramGb) == ModelTurbo) ? "den större språkmodellen (large-v3-turbo)" : "den mindre språkmodellen (small)";
+            return (gpu != null ? "Whisper körs på grafikkortet " + gpu + ", med " + model + "."
+                : (gpus.Count > 0 ? "Processorn är vald i listan Grafikkort." : "Inget NVIDIA-grafikkort som Whisper kan använda hittades.") + " Whisper körs på processorn (" + threads + " trådar), med " + model + ".")
+                + (ramGb > 0 && ramGb < 8 ? " Datorn har " + ramGb + " GB minne, och det kan vara för lite för långa filmer." : "");
+        }
+
+        public const string Requirements =
+            "Krav: Windows 10 eller 11 (64 bitar). Att synka mot en undertext går bra på alla sådana datorer.\n" +
+            "Rekommenderas för synk mot ljudet och Whisper: 8 GB minne, 4 GB ledigt på disken och ett NVIDIA-grafikkort med minst 4 GB minne (GTX 900 eller nyare, drivrutin 527 eller senare). " +
+            "Kort med 2 GB kan räcka. Utan ett sådant kort används processorn, och det tar längre tid.";
 
         // Det som behövs för Whisper på valt grafikkort (gpu = true) eller på processorn. Finns redan en språkmodell
         // används den, så att ingen ny modell hämtas bara för att man har bytt mellan grafikkort och processor.

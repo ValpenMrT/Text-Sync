@@ -251,13 +251,15 @@ namespace TextSync
         }
 
         // ---------- läs undertexter
-        List<PgsPacket> raw;   // sätts medan ett bildspår läses: blocken sparas som de är
 
-        // Bildspår (PGS och VobSub): blocken med sina tider, i tidsordning
-        public List<PgsPacket> ReadPackets(MkvTrack track, Action<int> progress, Func<bool> cancel)
+        // sätts medan bildspår läses: blocken sparas som de är, per spårnummer
+        Dictionary<ulong, KeyValuePair<MkvTrack, List<PgsPacket>>> raw;
+
+        // Bildspår (PGS och VobSub): blocken med sina tider, i tidsordning. Alla spåren läses på en gång, för det är filmen som tar tid att läsa
+        public Dictionary<ulong, List<PgsPacket>> ReadPackets(List<MkvTrack> tracks, Action<int> progress, Func<bool> cancel)
         {
-            raw = new List<PgsPacket>();
-            try { ReadSubtitles(track, progress, cancel); return raw.OrderBy(p => p.Time).ToList(); }
+            raw = tracks.ToDictionary(t => t.Number, t => new KeyValuePair<MkvTrack, List<PgsPacket>>(t, new List<PgsPacket>()));
+            try { ReadSubtitles(tracks[0], progress, cancel); return raw.ToDictionary(r => r.Key, r => r.Value.Value.OrderBy(p => p.Time).ToList()); }
             finally { raw = null; }
         }
 
@@ -346,7 +348,9 @@ namespace TextSync
             int b = RB(); int len = VintLen((byte)b);
             ulong tn = (ulong)(b & ((0x80 >> (len - 1)) - 1));
             for (int i = 1; i < len; i++) tn = (tn << 8) + (ulong)RB();
-            if (tn != track.Number) return;
+            var keep = default(KeyValuePair<MkvTrack, List<PgsPacket>>);
+            if (raw != null ? !raw.TryGetValue(tn, out keep) : tn != track.Number) return;
+            if (raw != null) track = keep.Key;
             short rel = (short)((RB() << 8) | RB());
             RB(); // flaggor
             long hdr = len + 3;
@@ -355,7 +359,7 @@ namespace TextSync
             data = Decode(track, data);
             if (raw != null)
             {
-                raw.Add(new PgsPacket(((double)clusterTc + rel) * toMs, dur > 0 ? dur * toMs : -1, data));
+                keep.Value.Add(new PgsPacket(((double)clusterTc + rel) * toMs, dur > 0 ? dur * toMs : -1, data));
                 return;
             }
             string txt = Encoding.UTF8.GetString(data).TrimEnd('\0');

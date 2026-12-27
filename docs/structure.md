@@ -34,7 +34,7 @@ src/
                    Också orden till text ur ljudet: Whisper (GetTextWords) eller Parakeet via sherpa-onnx (GetParakeetWords: ljudet i bitar om högst 20 s)
   Tools.cs         Hittar/laddar ner ffmpeg, whisper.cpp, språkmodell, Silero, llama.cpp, bge-m3, sherpa-onnx och Parakeet (fasta URL:er + SHA-256), grafikkort, inställningar
   TarBz2.cs        Packar upp .tar.bz2 med egen kod (bzip2-läsare och tar-uppackare), eftersom tar.exe i äldre Windows inte kan bzip2. Används för sherpa-onnx och Parakeet
-  TextCheck.cs     Kontroll av textspår mot Whisper ord för ord (varje rad väger ihop hörda ord, talet i ljudet och grannraderna; Solve söker raderna som hör till samma förskjutning, sedan prövning mot talet); separat SRT på originalspråket synkas först grovt mot ljudet
+  TextCheck.cs     Kontroll av textspår mot Whisper ord för ord (varje rad väger ihop hörda ord, talet i ljudet och grannraderna; Solve söker raderna som hör till samma förskjutning, sedan prövning mot talet; ställen utan hörda ord spelas upp igen med Audio.GetWordsAgain, och Witness låter tiderna i filmens andra bildspår hjälpa till); separat SRT på originalspråket synkas först grovt mot ljudet
   Meaning.cs       Jämför vad raderna betyder (inställning): vektorer från llama-server och modellen bge-m3, parning efter betydelse (rader och repliker),
                    rättning av rader som ligger fel, förslag om att flytta repliker mellan rader (Flytta?), växling mot den vanliga synken. Också cachen för vektorerna och en liten JSON-läsare
   Subtitler.cs     Text ur ljudet: gör undertextrader av Whispers eller Parakeets ord (meningsslut, pauser, replikstreck, 2 × 42 tecken), rättar ordtider mot taldetekteringen.
@@ -47,7 +47,7 @@ src/
   ConfirmDialog.cs Varningsruta med egna knapptexter ("Synka ändå" / "Avbryt")
   Mkv.cs           Minimal Matroska-läsare: spårlista och textundertexter (SRT/ASS/WebVTT, även zlib-komprimerade), och paketen i bildspår (PGS och VobSub)
   Pgs.cs           Läser bildbaserade undertexter (PGS) ur .sup-filer och MKV-paket: tider och bilder
-  Ocr.cs           Text ur bilderna med Windows egen textigenkänning (Windows.Media.Ocr), rättning av vanliga läsfel, cache (cache\pgs_*.srt).
+  Ocr.cs           Text ur bilderna med Windows egen textigenkänning (Windows.Media.Ocr), rättning av vanliga läsfel, cache (cache\pgs_*.srt). OtherTimes ger tiderna i filmens andra bildspår till Whisper-kontrollen.
                    Saknas igenkänning blir raderna "(bildtext)" och bara tiderna används
   VobSub.cs        Läser bildbaserade undertexter från dvd ur .idx + .sub och MKV-paket. Ger samma sorts bilder som Pgs.cs
   Casing.cs        Texter med bara stora bokstäver → vanlig skrift, med namn ur referensen och en kort lista

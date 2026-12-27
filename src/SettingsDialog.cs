@@ -1,6 +1,7 @@
 // Text Sync - dialogen Inställningar: val som görs en gång och sparas till nästa gång
 // (utseende, bildfrekvensfel, text för hörselskadade, formatering). Metod och Synka står kvar i huvudfönstret.
 using System;
+using System.Linq;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -97,6 +98,13 @@ namespace TextSync
                 "Parakeet klarar bland annat svenska, norska, danska, finska, engelska, tyska, franska och spanska. " +
                 (Tools.ParakeetNeeds().Count == 0 ? "Verktygen för Parakeet finns redan på datorn." : "Första gången frågar programmet om det får hämta Parakeet (cirka " + pkMb + " MB).")));
 
+            // vad datorn klarar: samma val som programmet gör när Whisper körs. Sökningen efter grafikkort kan dröja några sekunder
+            t.Controls.Add(head("Din dator och systemkrav"));
+            var computer = note("Letar efter grafikkort…");
+            t.Controls.Add(computer);
+            t.Controls.Add(note(Tools.Requirements));
+            ShowComputer(computer);
+
             t.Controls.Add(head("Texten"));
             hiCheck = new CheckBox { Text = "Ta bort text för &hörselskadade ([MUSIK], (skrattar), talarnamn)", AutoSize = true, Checked = removeHi, Margin = new Padding(0, 2, 0, 0) };
             t.Controls.Add(hiCheck);
@@ -168,6 +176,20 @@ namespace TextSync
             Theme.Apply(this, null);   // mörkt läge: listor, knappar och titelrad
             ResumeLayout(true);
             FitTo(new Rectangle(0, 0, 100000, 100000));   // hela innehållet, om skärmen tillåter. Rätt arbetsyta sätts i OnLoad
+        }
+
+        static async void ShowComputer(Label l)
+        {
+            try
+            {
+                var gpus = await Tools.GpuScan();
+                if (l.IsDisposed) return;
+                string saved = Tools.GetSetting("gpu", ""); int dev;
+                if (saved == "cpu") dev = -1;
+                else if (!int.TryParse(saved, out dev) || gpus.All(g => g.Key != dev)) dev = gpus.Count > 0 ? gpus[0].Key : -1;
+                l.Text = Tools.ComputerText(gpus, dev, Environment.ProcessorCount, Tools.RamGb(), Tools.WhisperModel);
+            }
+            catch (Exception ex) { Log.Info("Uppgifterna om datorn kunde inte visas: " + ex.Message); if (!l.IsDisposed) l.Text = "Uppgifterna om datorn gick inte att läsa."; }
         }
 
         void CheckClaude()

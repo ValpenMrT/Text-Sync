@@ -2,6 +2,36 @@
 
 Nyast först.
 
+## 2026-12-27 – 2.4.40: Whisper lyssnar en gång till där inget hördes, och bildtextens tider hjälper till
+- **Område:** synk (huvudfönstret, separat SRT på originalspråket och Hel säsong), Inställningar
+- **Önskemål (ägaren):** prova en större Whisper-modell där inget hördes, använda tiderna ur PGS-texten när Whisper inget hör, anpassa modellen efter hårdvaran och visa rekommenderade systemkrav.
+- **Beslut:**
+  - **Den större modellen används inte.** `large-v3` (q5) provades på ställena där inget hördes: 66 % av de missade raderna hördes då i Blacklist och 54 % i Underworld, mot 66 % och 59 % med dagens turbo på samma sätt. Den tar ungefär 2 GB grafikminne mot 1 GB och är långsammare.
+  - **Det som hjälper är att lyssna en gång till** med samma modell, bara på de ställena (med 8 s på var sida), utan taldetektering och utan minne av det som skrivits (`-mc 0`). Att spela hela filmen en gång till gav sämre resultat än utvalda ställen. Parakeet utöver det gav nästan ingenting.
+  - **Tiderna i filmens andra bildspår (PGS, VobSub) vittnar i ett andra steg** (`TextCheck.Witness`). Först rättar orden och talet ensamma. I ett enda steg skulle ett bildspår med samma fel som texten hindra rättningen (38 % rättade i stället för 87 %). Hur mycket bildtexten är värd mäts i varje film, och den räknas inte där de hörda raderna säger emot den.
+  - **I en scen där inget ord hördes** måste talet i ljudet också stödja flytten (`ImageSpeech`), för där kan det lika gärna vara bildtexten som är fel.
+  - **Spåret som kontrolleras vittnar aldrig om sig självt.** Högst två andra bildspår läses, och de läses samtidigt som bildtexten när det går.
+  - **Modell efter datorn** (`Tools.ModelFor`): turbo på NVIDIA-kort med minst 2 GB, och på processorer med minst 16 trådar och 16 GB minne, annars small. En modell som redan är hämtad används. Är mindre än 1 100 MB grafikminne ledigt körs Whisper på processorn den gången.
+  - **Systemkraven** står i Inställningar (med vad den egna datorn använder), README och vanliga frågor.
+- **Mätt från början till slut** på fyra filmer med ungefär 40 fel per film (5–60 s långa, 1,5–8 s stora). Ställena att lyssna på valdes ur den felaktiga texten, som i programmet. Omgång 2 kördes när metoden var färdig:
+
+  | Film (omgång 2) | 2.4.39 | + ny lyssning | + tiderna i PGS |
+  |---|---|---|---|
+  | Blacklist S04E01 | 142 av 155 | 141 | ingen PGS |
+  | Underworld: Blood Wars | 143 av 218 | 174 | ingen PGS |
+  | 17 Again | 271 av 326 | 279 | 302 |
+  | 13 Hours | 422 av 477 | 453 | 462 |
+  | **Alla** | **83 %** | **89 %** | **92 %** |
+  | Skadade rätta rader | 3 | 2 | 2 |
+
+  I omgång 1, som marginalen på 8 s valdes på, gick tre av filmerna från 68 % till 79 % med ny lyssning. Med `small` i båda lyssningarna blev det 81 % i Blacklist mot 95 % med turbo, och 57 % mot 58 % i Underworld.
+- **Fel i bildtexten:** med rätt text och bildtext som är fel just där inget hördes flyttades inga rätta rader i 124 försök (22 utan kravet på talet). Felfria texter ändras inte på någon rad.
+- **Hastighet** (180 s ljud, RTX A2000 och i7-12800H): turbo på grafikkortet 33 gånger filmens fart, small på processorn 9–17 gånger, turbo på processorn 4 gånger med 4 trådar och 9 gånger med 16.
+- **Granskat** av en oberoende granskare: inga blockerande fel. Rättat efter granskningen: fel i bildtexten i ohörda scener, fel modell när grafikkortet är upptaget, lång väntan före felbeskedet vid fel språk, Avbryt i sista steget, halva filer i cachen och varningen för långsam processor.
+- **Provat i fönstret** (Hel säsong, två stycken på 35 minuter med inlagda fel): 32 av 32 fel rättades i S04E01 och 20 av 25 i 17 Again, 6 av dem med hjälp av bildtexten. Ej provat i fönstret: separat SRT på originalspråket, och Whisper på processorn.
+- **Begränsningar:** ingen av ägarens filmer har både ett textspår och bildtext, så det är provat med text som lästs ur bilderna. Säger bildtexten och texten emot varandra i en scen där varken ord eller tal ger besked ändras inget.
+- **Test:** 349 av 349 kontroller (7 nya).
+
 ## 2026-12-27 – 2.4.39: Whisper-kontrollen rättar också fel under 30 sekunder
 - **Område:** synk (huvudfönstret, separat SRT på originalspråket och Hel säsong)
 - **Önskemål (ägaren):** även fel under 30 sekunder ska rättas, så noga det går. Målet är 100 %.

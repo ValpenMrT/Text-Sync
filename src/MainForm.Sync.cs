@@ -81,11 +81,13 @@ namespace TextSync
                         var sp = Audio.GetReference(path, new AudioRefOption { Mode = AudioMode.Speech, AudioIndex = oo.AudioIndex },
                             (p, s) => { token.ThrowIfCancellationRequested(); Progress(p * 20 / 100, s); }, token);
                         string wl;
-                        var words = Audio.GetWords(path, oo.AudioIndex, (p, s) => { token.ThrowIfCancellationRequested(); Progress(20 + p * 70 / 100, s); }, token, out wl);
+                        var words = Audio.GetWords(path, oo.AudioIndex, (p, s) => { token.ThrowIfCancellationRequested(); Progress(20 + p * 35 / 100, s); }, token, out wl);
                         origLang = wl ?? "";
-                        Progress(90, "Synkar originaltexten mot ljudet…");
+                        var images = Ocr.OtherTimes(path, 0, (p, s) => { token.ThrowIfCancellationRequested(); Progress(55 + p * 10 / 100, s); }, token);
+                        Progress(65, "Synkar originaltexten mot ljudet…");
                         return TextCheck.AlignToAudio(oo.Cues, words, sp.Cues.Select(c => new Iv(c.Start, c.End)).ToList(), new SyncOptions { Mode = SyncMode.Smart, DetectFramerate = true },
-                            (p, s) => { token.ThrowIfCancellationRequested(); Progress(90 + p * 8 / 100, s); }, out coarse);
+                            (p, s) => { token.ThrowIfCancellationRequested(); Progress(65 + p * 5 / 100, s); }, out coarse,
+                            text => TextCheck.ListenAgain(text, words, path, oo.AudioIndex, wl, (p, s) => { token.ThrowIfCancellationRequested(); Progress(70 + p * 28 / 100, s); }, token), images, token);
                     });
                     refc = chk.Corrected;
                     origSynced = chk.Corrected; origUsed = oo;
@@ -144,7 +146,7 @@ namespace TextSync
                     var tcp = trackCombo.SelectedItem as TextCheckOption;
                     if (tcp != null && hasText)
                     {
-                        var chk = await CheckAgainstSpeech(refc, tcp.AudioIndex, token);
+                        var chk = await CheckAgainstSpeech(refc, tcp, token);
                         if (chk == null) { finalStatus = "Avbrutet."; return; }
                         refc = chk.Corrected; audioInfo += ". " + chk.Summary();
                         Log.Info(chk.Summary());
@@ -183,7 +185,7 @@ namespace TextSync
                     if (tco != null)
                     {
                         // Whisper lyssnar ord för ord och rättar de delar av textspåret som inte går i takt med ljudet
-                        var chk = await CheckAgainstSpeech(refc, tco.AudioIndex, token);
+                        var chk = await CheckAgainstSpeech(refc, tco, token);
                         if (chk == null) { finalStatus = "Avbrutet."; return; }
                         refc = chk.Corrected;
                         audioInfo = chk.Summary();
@@ -259,16 +261,16 @@ namespace TextSync
         }
 
         // Whisper lyssnar ord för ord och rättar delar av filmens text som inte går i takt med talet. null = användaren sa nej
-        async Task<TextCheckResult> CheckAgainstSpeech(List<Cue> refIn, int audioIndex, CancellationToken token)
+        async Task<TextCheckResult> CheckAgainstSpeech(List<Cue> refIn, TextCheckOption o, CancellationToken token)
         {
+            int audioIndex = o.AudioIndex; ulong number = o.Track != null ? o.Track.Number : 0;
             if (!ConfirmSlowCpu(audioIndex, true) || !await EnsureTools(true, token)) return null;
             string path = mkvPath;
             return await Task.Run(() =>
             {
                 string wl;
-                var words = Audio.GetWords(path, audioIndex, (p, s) => { token.ThrowIfCancellationRequested(); Progress(p, s); }, token, out wl);
-                Progress(97, "Jämför textspåret med ljudet…");
-                return TextCheck.CheckFilm(refIn, words, path, audioIndex, (p, s) => Progress(97, s), token);
+                var words = Audio.GetWords(path, audioIndex, (p, s) => { token.ThrowIfCancellationRequested(); Progress(p / 2, s); }, token, out wl);
+                return TextCheck.CheckFilm(refIn, words, path, audioIndex, (p, s) => Progress(50 + p * 48 / 100, s), token, wl, number);
             });
         }
 

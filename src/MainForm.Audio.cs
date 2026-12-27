@@ -100,7 +100,7 @@ namespace TextSync
             if (Audio.WhisperDevice >= 0 || mkvPath == null || (textMode ? Audio.HasTextCache(mkvPath, audioIndex) : Audio.HasWhisperCache(mkvPath, audioIndex, words))) return true;
             var a = MessageBox.Show(this,
                 "Taligenkänningen (Whisper) körs på processorn, eftersom inget NVIDIA-grafikkort är valt.\n\n" +
-                "Det tar ungefär lika lång tid som filmen, för en film på 2 timmar alltså 1–2 timmar. Du kan avbryta när som helst, och nästa gång går det snabbt.\n\n" +
+                "Det kan ta upp till lika lång tid som filmen, men går mycket fortare på en snabb dator. Du kan avbryta när som helst, och nästa gång går det snabbt.\n\n" +
                 "Vill du fortsätta?",
                 Caption, MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1);
             Log.Info("Varning för Whisper på processorn: " + (a == DialogResult.Yes ? "fortsatte" : "avbröt"));

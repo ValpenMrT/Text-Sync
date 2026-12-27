@@ -37,6 +37,7 @@ namespace TextSync
         public int Lines, Anchored, Confirmed; // antal rader / rader med ankare / ankare som stämde (±1 s)
         public List<CheckedRegion> Regions = new List<CheckedRegion>();
         public int Rejected;                  // rättningar som togs tillbaka, eftersom raderna passade talet i ljudet sämre efteråt
+        public int ByImage;                   // rader som rättades först med hjälp av tiderna i filmens bildtext
         public bool Split;                    // spåret går i otakt på ett sätt som inte går att förklara med några förskjutna delar: inget är rättat
         public double MedianAbsMs;            // typisk avvikelse där det stämde
         public List<KeyValuePair<double, double>> Anchors = new List<KeyValuePair<double, double>>(); // (tid, avvikelse) för felsökning
@@ -54,6 +55,7 @@ namespace TextSync
                 sb.Append(string.Join(", ", Regions.Take(6).Select(r => Srt.FormatTime(r.FromMs).Substring(0, 8) + "–" + Srt.FormatTime(r.ToMs).Substring(0, 8) + " " +
                     (r.OffsetMs >= 0 ? "+" : "−") + (Math.Abs(r.OffsetMs) / 1000).ToString("0.0", CultureInfo.GetCultureInfo("sv-SE")) + " s")));
                 if (Regions.Count > 6) sb.Append(" …");
+                if (ByImage > 0) sb.Append(". " + ByImage + (ByImage == 1 ? " rad" : " rader") + " rättades med hjälp av tiderna i filmens bildtext");
             }
             return sb.ToString();
         }
@@ -73,20 +75,23 @@ namespace TextSync
         const double Window = 60000;   // sök ±60 s runt textspårets tid
 
         public static TextCheckResult Check(List<Cue> track, List<Cue> whisperWords) { return Check(track, whisperWords, null); }
-        public static TextCheckResult Check(List<Cue> track, List<Cue> whisperWords, List<Iv> speech) { return Check(track, whisperWords, speech, false, CancellationToken.None); }
+        public static TextCheckResult Check(List<Cue> track, List<Cue> whisperWords, List<Iv> speech, List<List<Cue>> images = null) { return Check(track, whisperWords, speech, false, CancellationToken.None, images); }
 
         // Kontrollen av filmens egen text, samma i huvudfönstret och Hel säsong. Talet i ljudet läses alltid när det finns något
         // att jämföra (det tar upp till en minut för en lång film): korta fel går inte att avgöra utan det. Mätt på tre filmer
-        // rättas 4–9 procentenheter färre rader i fel under 30 s om talet bara läses när orden ensamma räcker till en rättning
-        public static TextCheckResult CheckFilm(List<Cue> track, List<Cue> words, string path, int audioIndex, Action<int, string> progress, CancellationToken ct)
+        // rättas 4–9 procentenheter färre rader i fel under 30 s om talet bara läses när orden ensamma räcker till en rättning.
+        // Ställena där radens ord inte hördes lyssnar Whisper på en gång till, och filmens andra bildspår får hjälpa till med sina tider.
+        // language = språket som Whisper hörde, checkedTrack = numret på spåret som kontrolleras (det kan inte vittna om sig självt)
+        public static TextCheckResult CheckFilm(List<Cue> track, List<Cue> words, string path, int audioIndex, Action<int, string> progress, CancellationToken ct, string language = "", ulong checkedTrack = 0)
         {
             var res = Check(track, words, null, true, ct);   // bara ankarna: finns det något att jämföra?
             if (res.Anchored >= 10 && !res.Split)
             {
+                Action<int, string> prog = (p, s) => { ct.ThrowIfCancellationRequested(); progress(p, s); };
                 List<Iv> speech = null;
                 try
                 {
-                    var sp = Audio.GetReference(path, new AudioRefOption { Mode = AudioMode.Speech, AudioIndex = audioIndex }, (p, s) => { ct.ThrowIfCancellationRequested(); progress(p, s); }, ct);
+                    var sp = Audio.GetReference(path, new AudioRefOption { Mode = AudioMode.Speech, AudioIndex = audioIndex }, (p, s) => prog(p * 20 / 100, s), ct);
                     speech = sp.Cues.Select(c => new Iv(c.Start, c.End)).ToList();
                 }
                 catch (Exception ex)
@@ -98,11 +103,73 @@ namespace TextSync
                     if (res.Regions.Count > 0) throw;
                     Log.Error("Whisper-kontroll: talet i ljudet gick inte att läsa. Orden ensamma ger ingen rättning, så texten används oförändrad", ex);
                 }
-                if (speech != null) res = Check(track, words, speech, false, ct);
+                if (speech != null)
+                {
+                    var images = Ocr.OtherTimes(path, checkedTrack, (p, s) => prog(20 + p * 20 / 100, s), ct);
+                    words = ListenAgain(track, words, path, audioIndex, language, (p, s) => prog(40 + p * 55 / 100, s), ct);
+                    prog(96, "Jämför texten med ljudet…");
+                    res = Check(track, words, speech, false, ct, images);
+                }
                 if (res.Regions.Count + res.Rejected > 0)
-                    Log.Info("Whisper-kontroll: " + res.Regions.Count + " rättningar, " + res.Rejected + " togs tillbaka eftersom raderna passade talet i ljudet sämre efteråt");
+                    Log.Info("Whisper-kontroll: " + res.Regions.Count + " rättningar, " + res.ByImage + " rader med hjälp av bildtexten, " + res.Rejected + " togs tillbaka eftersom raderna passade talet i ljudet sämre efteråt");
             }
             res.Corrected = res.Corrected.OrderBy(c => c.Start).ToList();   // rättade avsnitt kan hamna i fel ordning
+            return res;
+        }
+
+        // Whispers ord och det som hörs när ställena i Unheard spelas upp en gång till. Går det inte används orden som de är
+        public static List<Cue> ListenAgain(List<Cue> track, List<Cue> words, string path, int audioIndex, string language, Action<int, string> progress, CancellationToken ct)
+        {
+            var spans = Unheard(track, words);
+            if (spans.Count == 0) return words;
+            try { return AddHeard(words, Audio.GetWordsAgain(path, audioIndex, spans, language, progress, ct)); }
+            catch (Exception ex)
+            {
+                if (ex is OperationCanceledException || ct.IsCancellationRequested) throw;
+                Log.Error("Whisper-kontroll: den andra lyssningen gick inte att göra. Den första används ensam", ex);
+                return words;
+            }
+        }
+
+        // Ställena där mindre än hälften av radens ord hördes inom raden, med AgainPad på var sida
+        public static List<Iv> Unheard(List<Cue> track, List<Cue> words)
+        {
+            var heard = words.SelectMany(c => Words(c.Text).Select(w => new KeyValuePair<double, string>(c.Start, w))).OrderBy(h => h.Key).ToList();
+            var at = heard.Select(h => h.Key).ToArray();
+            var res = new List<Iv>();
+            foreach (var c in track.OrderBy(c => c.Start))
+            {
+                var w = Words(c.Text); if (w.Length == 0) continue;
+                var near = new HashSet<string>();
+                for (int k = LowerBound(at, c.Start - 700); k < at.Length && at[k] <= c.End + 700; k++) near.Add(heard[k].Value);
+                if (w.Count(near.Contains) * 2 >= w.Length) continue;
+                double a = Math.Max(0, c.Start - AgainPad), b = c.End + AgainPad;
+                if (res.Count > 0 && a <= res[res.Count - 1].E + 1000) res[res.Count - 1] = new Iv(res[res.Count - 1].S, Math.Max(b, res[res.Count - 1].E));
+                else res.Add(new Iv(a, b));
+            }
+            return res;
+        }
+
+        // Ett ord som redan hördes inom en sekund läggs inte till en gång till
+        public static List<Cue> AddHeard(List<Cue> words, List<Cue> again)
+        {
+            var have = words.SelectMany(c => Words(c.Text).Select(w => new KeyValuePair<string, double>(w, c.Start))).ToLookup(v => v.Key, v => v.Value);
+            return words.Concat(again.Where(c => { var w = Words(c.Text); return w.Length > 0 && !w.Any(q => have[q].Any(s => Math.Abs(s - c.Start) < 1000)); })).ToList();
+        }
+
+        // Två steg: först rättar orden och talet ensamma, sedan får tiderna i filmens andra bildspår (images) hjälpa till med det som är
+        // kvar. I ett enda steg skulle ett bildspår med samma fel som texten hindra rättningen: då rättades 38 % i stället för 87 % (17 Again)
+        static TextCheckResult Check(List<Cue> track, List<Cue> whisperWords, List<Iv> speech, bool anchorsOnly, CancellationToken ct, List<List<Cue>> images = null)
+        {
+            var res = Pass(track, whisperWords, speech, anchorsOnly, ct, null);
+            if (images == null || images.Count == 0 || speech == null || speech.Count == 0 || anchorsOnly || res.Split || res.Anchored < 10) return res;
+            var order = Enumerable.Range(0, res.Corrected.Count).OrderBy(i => res.Corrected[i].Start).ToArray();
+            var more = Pass(order.Select(i => res.Corrected[i]).ToList(), whisperWords, speech, false, ct, images);
+            if (more.Split || more.Regions.Count == 0) return res;
+            for (int k = 0; k < order.Length; k++) res.Corrected[order[k]] = more.Corrected[k];
+            foreach (var r in more.Regions) { r.First = order[r.First]; res.ByImage += r.Lines; }
+            res.Regions = res.Regions.Concat(more.Regions).OrderBy(r => r.FromMs).ToList();
+            res.Rejected += more.Rejected;
             return res;
         }
 
@@ -110,8 +177,9 @@ namespace TextSync
         // rättning som talet säger emot tas tillbaka (Refuted).
         // Varje rad väger ihop allt som talar för eller emot en förskjutning: var Whisper hörde radens ord, hur raden passar talet,
         // och hur den hamnar bland grannarna. Rader som talar för samma förskjutning bildar en rättning, se Solve.
+        // images = tiderna i filmens andra bildspår, eller null (se Witness).
         // anchorsOnly = bara ankarna och om spåret går att kontrollera (Anchored, Split): ingenting rättas
-        static TextCheckResult Check(List<Cue> track, List<Cue> whisperWords, List<Iv> speech, bool anchorsOnly, CancellationToken ct)
+        static TextCheckResult Pass(List<Cue> track, List<Cue> whisperWords, List<Iv> speech, bool anchorsOnly, CancellationToken ct, List<List<Cue>> images)
         {
             // Whispers ord i tidsordning. Har en post flera ord fördelas de över postens tid. Ett ord som Whisper dragit ut över
             // en paus börjar för tidigt men slutar rätt (mätt på tre filmer), så ordets tid räknas högst MaxWord före dess slut
@@ -183,6 +251,11 @@ namespace TextSync
                 foreach (var r in rows) r.S0 = SpeechFit(sIv, r.S, r.E);
             }
 
+            Witness wit = null;
+            if (images != null) foreach (var im in images.OrderByDescending(v => v.Count)) if ((wit = Witness.Make(im, rows)) != null) break;
+            if (images != null && wit == null) return res;   // inget bildspår säger något: steget före har redan gjort resten
+            if (wit != null) foreach (var r in rows) r.W0 = wit.Value(r.S);
+
             // Varje förskjutning över MinShift som någon rad talar tydligt för prövas kring den raden (och kring grannar som talar för samma)
             var seeds = new SortedDictionary<double, List<int>>();
             for (int i = 0; i < n; i++)
@@ -194,6 +267,7 @@ namespace TextSync
                     if (!seeds.TryGetValue(c, out l)) seeds[c] = l = new List<int>();
                     if (l.Count == 0 || l[l.Count - 1] != i) l.Add(i);
                 }
+            if (wit != null) wit.AddSeeds(rows, seeds);
             var lay = new Layout(rows);
             var found = new List<Block>();
             // Ett spår som är förskjutet nästan överallt ger flera hundra förskjutningar att pröva, och det kan ta en halv minut på en
@@ -211,7 +285,7 @@ namespace TextSync
                     for (;;)
                     {
                         ct.ThrowIfCancellationRequested();
-                        if (Solve(rows, LowerBound(rows, from), LowerBound(rows, to), c, start, spread, sIv, lay, mine)) break;
+                        if (Solve(rows, LowerBound(rows, from), LowerBound(rows, to), c, start, spread, sIv, lay, wit, mine)) break;
                         from -= pad; to += pad; pad *= 2;
                     }
                 }
@@ -284,6 +358,7 @@ namespace TextSync
             public double[][] Dl, Tr;  // för varje ord: hur mycket senare Whisper hörde det (alla ställen inom fönstret, i ordning) och hur mycket tiden där är värd
             public double[] Pk, PkT;   // toppar: förskjutning och passform där (högst så mycket som det pålitligaste ordet är värt)
             public double V0, S0;      // belägget för att raden står rätt, och hur den passar talet där
+            public double W0;          // hur raden passar bildtextens tider där den står (Witness)
 
             // Hur väl orden passar om raden flyttas c ms: summan över orden av vikten minus avståndet till närmaste ställe där ordet
             // hördes. trust = så mycket det pålitligaste av de orden är värt
@@ -426,6 +501,97 @@ namespace TextSync
             public double Usual(double g) { return GapBonus <= 0 ? 0 : Math.Max(0, 1 - Math.Abs(g - Gap) / GapSlack); }
         }
 
+        // Tiderna i ett av filmens andra bildspår som vittne: det hör till samma film, så dess rader börjar ofta samtidigt som textens.
+        // Hur mycket det säger mäts i varje film: hur ofta en rad börjar nära en bildtext, mot samma sak på fel tid.
+        // Ett bildspår kan självt gå fel. Där de hörda raderna runt omkring inte stämmer med det räknas det inte (Trusted)
+        class Witness
+        {
+            static readonly double[] Near = { 120, 300, 700 };   // avstånd (ms) till närmaste bildtext: fyra klasser
+            const double MaxWeight = 3, MinWeight = 1, Local = 0.35, SeedNeed = 7;
+            double[] starts, weight, at; bool[] ok; double lead;
+
+            int Class(double t)
+            {
+                int k = LowerBound(starts, t), b = 0;
+                double d = Math.Min(k < starts.Length ? starts[k] - t : double.MaxValue, k > 0 ? t - starts[k - 1] : double.MaxValue);
+                while (b < Near.Length && d > Near[b]) b++;
+                return b;
+            }
+
+            // null = bildtexten säger inget om den här texten (för få rader, en annan indelning eller för få hörda rader att pröva den mot)
+            public static Witness Make(List<Cue> image, Row[] rows)
+            {
+                if (image.Count < 20) return null;
+                var w = new Witness { starts = image.Select(c => c.Start).OrderBy(v => v).ToArray() };
+                w.lead = Enumerable.Range(-10, 21).Select(k => k * 100.0).OrderByDescending(d => rows.Count(r => w.Class(r.S + d) == 0)).ThenBy(d => Math.Abs(d)).First();
+                var right = new double[Near.Length + 1]; var wrong = new double[Near.Length + 1];
+                var away = new[] { -41300.0, -23700, -9100, 8300, 21900, 38900 };
+                foreach (var r in rows)
+                {
+                    right[w.Class(r.S + w.lead)]++;
+                    foreach (double d in away) wrong[w.Class(r.S + w.lead + d)] += 1.0 / away.Length;
+                }
+                w.weight = right.Select((v, b) => Math.Max(-MaxWeight, Math.Min(MaxWeight, Math.Log((v + 2) / (wrong[b] + 2))))).ToArray();
+                return w.weight[0] >= MinWeight && w.FindTrusted(rows) ? w : null;
+            }
+
+            // Raderna som hördes tydligt på ett ställe prövar bildtexten där: stämmer den mycket sämre än i resten av filmen, bland
+            // tre eller åtta sådana rader i följd, räknas den inte kring dem
+            bool FindTrusted(Row[] rows)
+            {
+                var pts = new List<KeyValuePair<double, int>>();
+                foreach (var r in rows)
+                {
+                    if (r.Pk.Length == 0) continue;
+                    int b = 0; for (int k = 1; k < r.Pk.Length; k++) if (r.PkT[k] > r.PkT[b]) b = k;
+                    double off = r.V0 >= 3 ? 0 : r.PkT[b] >= 3 && r.V0 < 1 ? r.Pk[b] : double.NaN;
+                    if (!double.IsNaN(off)) pts.Add(new KeyValuePair<double, int>(r.S + off, Class(r.S + off + lead) <= 1 ? 1 : 0));
+                }
+                if (pts.Count < 20) return false;
+                pts = pts.OrderBy(p => p.Key).ToList();
+                double usual = pts.Average(p => p.Value);
+                at = pts.Select(p => p.Key).ToArray(); ok = new bool[at.Length];
+                for (int i = 0; i < ok.Length; i++)
+                {
+                    ok[i] = true;
+                    foreach (int m in new[] { 3, 8 })
+                        foreach (int from in new[] { i - m, i - m / 2, i })
+                        {
+                            int lo = Math.Max(0, from), hi = Math.Min(ok.Length, lo + m); double sum = 0;
+                            for (int j = lo; j < hi; j++) sum += pts[j].Value;
+                            if (sum / (hi - lo) < Local * usual) ok[i] = false;
+                        }
+                }
+                return true;
+            }
+
+            bool Trusted(double t) { int k = LowerBound(at, t); return (k == at.Length || ok[k]) && (k == 0 || ok[k - 1]); }
+
+            // Logaritmen av hur mycket vanligare det är att en rad som står rätt börjar så här nära en bildtext
+            public double Value(double t) { return Trusted(t) ? weight[Class(t + lead)] : 0; }
+
+            // Förskjutningar som får några rader i följd att passa bildtexten, när de inte gör det där de står
+            public void AddSeeds(Row[] rows, SortedDictionary<double, List<int>> seeds)
+            {
+                for (int i = 0; i + 1 < rows.Length; i++)
+                {
+                    int end = Math.Min(rows.Length, i + 5);
+                    if (rows[i].W0 >= 0 || rows.Skip(i).Take(end - i).Count(r => r.W0 < 0) < 2) continue;
+                    double from = rows[i].S + lead;
+                    for (int k = LowerBound(starts, from - Window); k < starts.Length && starts[k] < from + Window; k++)
+                    {
+                        double c = Math.Round((starts[k] - from) / Step) * Step, sum = 0, best = 0;
+                        if (Math.Abs(c) <= MinShift) continue;
+                        for (int j = i; j < end; j++) { sum += Value(rows[j].S + c) - rows[j].W0; best = Math.Max(best, sum); }
+                        if (best < SeedNeed) continue;
+                        List<int> l;
+                        if (!seeds.TryGetValue(c, out l)) seeds[c] = l = new List<int>();
+                        int spot = l.BinarySearch(i); if (spot < 0) l.Insert(~spot, i);
+                    }
+                }
+            }
+        }
+
         static double Overlap(double o) { return o <= 0 ? 0 : Math.Min(1, o / FullOverlap); }
 
         // Prövar antagandet att delar av spåret ska flyttas c ms. Varje rad får ett värde u: vad orden och talet säger om flytten.
@@ -436,7 +602,7 @@ namespace TextSync
         // i filens ordning: först en Viterbi i filens ordning, sedan flyttas en rad i taget så länge det lönar sig.
         // Bara raderna first..end-1 prövas, och start = raderna som talade för c. false = rättningen når ut till styckets kant,
         // så stycket är för litet
-        static bool Solve(Row[] all, int first, int end, double c, List<int> start, double spread, Iv[] sIv, Layout lay, List<Block> found)
+        static bool Solve(Row[] all, int first, int end, double c, List<int> start, double spread, Iv[] sIv, Layout lay, Witness wit, List<Block> found)
         {
             int n = end - first;
             if (n < 2) return true;
@@ -446,6 +612,7 @@ namespace TextSync
             {
                 var r = rows[i];
                 txt[i] = r.Value(c, spread) - r.V0;
+                if (wit != null) txt[i] += wit.Value(r.S + c) - r.W0;
                 u[i] = txt[i];
                 if (sIv != null && r.Voice > 0) u[i] += SpeechWeight * r.Voice * (SpeechFit(sIv, r.S + c, r.E + c) - r.S0);
                 // en replik utan egna belägg i orden ska ha talet för sig för att följa med
@@ -566,9 +733,16 @@ namespace TextSync
                 b.Gain = gain - ShiftCost(c);
                 foreach (int i in run) if (m[i]) flip(i);
                 // en enda rad är för lite att lita på, och minst en rad ska ha egna belägg i orden
-                if (b.Gain >= MinGain && b.Rows.Count >= 2 && b.Rows.Any(i => txt[i - first] >= MinHeard)) found.Add(b);
+                if (b.Gain >= MinGain && b.Rows.Count >= 2 && b.Rows.Any(i => txt[i - first] >= MinHeard) &&
+                    (wit == null || b.Rows.Any(i => all[i].Value(c, spread) - all[i].V0 >= MinHeard) || BySpeech(b, all, sIv) >= ImageSpeech)) found.Add(b);
             }
             return true;
+        }
+
+        // Vad talet i ljudet säger om hela rättningen
+        static double BySpeech(Block b, Row[] rows, Iv[] sIv)
+        {
+            return sIv == null ? 0 : b.Rows.Where(i => rows[i].Voice > 0).Sum(i => SpeechWeight * rows[i].Voice * (SpeechFit(sIv, rows[i].S + b.C, rows[i].E + b.C) - rows[i].S0));
         }
 
         // Whisper klistrar ibland ihop ord över en paus, och då pekar orden fel (Blacklist S01E05 vid 32:00: fyra rader
@@ -659,6 +833,9 @@ namespace TextSync
         }
 
         const double WhisperEarly = -200;
+        // Så mycket före och efter en rad som inte hördes lyssnar Whisper en gång till (ListenAgain). Med 3 s rättades 77 % av raderna i
+        // tre filmer, med 8 s 79 % (utan ny lyssning 68 %): är raden fel ligger rätt ställe en bit bort
+        const double AgainPad = 8000;
         // Whispers ord: ett ord räknas högst MaxWord före sitt slut och är utdraget över LongWord. Så mycket väger ett ord som mest
         // när det ligger minst fem, tre–fyra eller högst två ord från ett utdraget (Trust: logaritmen av hur sällan tiden är fel)
         const double MaxWord = 500, LongWord = 1000, TrustFar = 4.5, TrustMid = 3.5, TrustNear = 2.3;
@@ -687,6 +864,9 @@ namespace TextSync
         // Talet i ljudet: SpeechFit gånger SpeechWeight är logaritmen av kvoten mellan rätt och fel plats (mätt på tre filmer).
         // Rader med bara [ljud] följer talet hälften så väl som repliker
         const double SpeechWeight = 1.8, SoundVoice = 0.5;
+        // Säger bara bildtexten emot, och ingen rad i rättningen hördes, kan det lika gärna vara bildtexten som är fel. Då ska talet
+        // ge rättningen minst så här mycket. Utan kravet flyttades rätta rader i 22 av 124 försök med fel i bildtexten, med det i inget
+        const double ImageSpeech = 3;
         // Kostnaden för att byta nivå, bredden på Whispers ordtider (ms) och andelen ankare som är helt fel. Mätt i 2.4.38, se beslutsloggen
         const double SwitchCost = 9, Spread = 200, Wrong = 0.08;
 
@@ -738,8 +918,9 @@ namespace TextSync
 
         // Separat SRT på originalspråket: 1) grov synk mot Whispers fraser (förskjutning, bildfrekvens, klipp),
         // 2) ord för ord-kontroll som rättar det som fortfarande avviker. Coarse = resultatet av steg 1.
+        // listenAgain = får texten efter steg 1 och ger Whispers ord med den andra lyssningen (ListenAgain), images = filmens bildspår (Ocr.OtherTimes).
         // speech = taldetekteringens avsnitt (A) eller null. A ger skarpast tider; Whispers fraser rensar bort musik och effekter (A+B).
-        public static TextCheckResult AlignToAudio(List<Cue> srt, List<Cue> words, List<Iv> speech, SyncOptions opt, Action<int, string> progress, out SyncResult coarse)
+        public static TextCheckResult AlignToAudio(List<Cue> srt, List<Cue> words, List<Iv> speech, SyncOptions opt, Action<int, string> progress, out SyncResult coarse, Func<List<Cue>, List<Cue>> listenAgain = null, List<List<Cue>> images = null, CancellationToken ct = default(CancellationToken))
         {
             var phrases = Phrases(words);
             if (phrases.Count < 20)
@@ -747,7 +928,13 @@ namespace TextSync
             var refc = speech != null ? Audio.Combine(speech, phrases) : phrases;
             if (refc.Count < 20) refc = phrases;
             coarse = SyncEngine.Sync(refc, srt, opt, (p, s) => progress(p, "Synkar originaltexten mot ljudet… " + p + " %"));
-            var res = Check(coarse.Output, words, speech);
+            // en text på fel språk eller till fel film har nästan inga ord gemensamt med ljudet: då är det ingen idé att lyssna igen
+            var res = Check(coarse.Output, words, null, true, ct);
+            if (res.Anchored >= 10 && !res.Split)
+            {
+                if (listenAgain != null) words = listenAgain(coarse.Output);
+                res = Check(coarse.Output, words, speech, false, ct, images);
+            }
             res.Corrected = res.Corrected.OrderBy(c => c.Start).ToList();   // rättade avsnitt kan hamna i fel ordning
             if (res.Anchored < 10)
                 throw new UserMessageException("Undertexten på originalspråket och det Whisper hörde har nästan inga ord gemensamt (" + res.Anchored + " rader). " +
