@@ -1377,6 +1377,7 @@ namespace TextSync
                         if ((seasonDlg.UsedRef == SeasonRefMode.AutoCheck && tc != null && tc.Track == shown) || (seasonDlg.UsedRef == SeasonRefMode.AutoTimes && po != null && po.TimesOnly && po.Track == shown)) { trackCombo.SelectedItem = o; break; }
                     }
                 LoadTarget(tf);
+                if (seasonDlg.OpenOrig != null) AddOrig(seasonDlg.OpenOrig);
                 langBox.Text = lang;   // LoadTarget gissar koden ur filnamnet ("swe"): Spara SRT… ska föreslå samma fil som säsongssynken sparade
                 if (syncBtn.Enabled) BeginInvoke(new Action(async () => await DoSync()));
             }

@@ -29,6 +29,7 @@ namespace TextSync
         readonly HashSet<string> fileSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly ToolTip tips = new ToolTip { AutoPopDelay = 20000 };
         public SeasonOptions Options = new SeasonOptions();
+        public string OpenOrig;   // separat text på filmens språk för avsnittet, när kön använde eller skulle använda den
         public string OpenRef, OpenTarget;      // satta när användaren valde "Öppna i huvudfönstret"
         public readonly bool BuiltDark = Theme.Dark;
 
@@ -39,7 +40,7 @@ namespace TextSync
         public SeasonRefMode UsedRef { get { return (SeasonRefMode)refCombo.SelectedIndex; } }   // valet i listan Referens
         CheckBox mkvCheck, unsureCheck, capsCheck;
         Button oldBtn;   // visar den gamla undertexten som ligger kvar bredvid den nya (programmet skriver aldrig över)
-        Button addFolderBtn, addFilesBtn, clearBtn, swapBtn, skipBtn, openBtn, undoOneBtn, runBtn, muxBtn, restoreBtn, closeBtn;
+        Button addFolderBtn, addFilesBtn, clearBtn, swapBtn, origBtn, skipBtn, openBtn, undoOneBtn, runBtn, muxBtn, restoreBtn, closeBtn;
         readonly float k;
 
         UndoRun run;            // den här omgångens sparade filer (skapas vid första synken)
@@ -97,12 +98,13 @@ namespace TextSync
                 "Filmens ljud A+B – med Whisper (säkrast mot ljud)",
                 "Automatiskt – men bara tiderna i bildbaserad text",
                 "Automatiskt – med Whisper-kontroll av filmens text" });
-            tips.SetToolTip(refCombo, "Automatiskt använder filmens engelska text om den finns, även bildbaserad från Blu-ray eller dvd, och annars filmens ljud.\nMed Whisper-kontroll lyssnar programmet också på talet, och rättar delar av filmens text som inte går i takt. Det tar ungefär en minut extra per avsnitt med NVIDIA-grafikkort.");
+            tips.SetToolTip(refCombo, "Automatiskt använder filmens engelska text om den finns, även bildbaserad från Blu-ray eller dvd, och annars filmens ljud.\nHar filmen ingen egen text men en undertext på filmens språk ligger bredvid (t.ex. Serie.S01E01.en.srt) används den tillsammans med ljudet. Den behöver inte gå i takt.\nMed Whisper-kontroll lyssnar programmet också på talet, och rättar delar av filmens text som inte går i takt. Det tar ungefär en minut extra per avsnitt med NVIDIA-grafikkort.");
             int rm; if (!int.TryParse(Tools.GetSetting("seasonref", "0"), out rm) || rm < 0 || rm > 4) rm = 0;
             refCombo.SelectedIndex = rm;
             refCombo.SelectedIndexChanged += (s, e) =>
             {
                 Tools.SetSetting("seasonref", refCombo.SelectedIndex.ToString());
+                foreach (var r in rows) UpdateRow(r);   // förklaringen om originaltexten beror på valet
                 // en annan referens kan ge ett annat besked: osäkra avsnitt får en ny chans
                 foreach (var r in rows) if (r.Out.State == EpisodeState.Unsure && !r.Out.Saved) { r.Out = new EpisodeOutcome(); UpdateRow(r); }
                 UpdateButtons();
@@ -170,17 +172,19 @@ namespace TextSync
             // --- det markerade avsnittet
             var rowBtns = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, WrapContents = true, Margin = new Padding(0, 0, 0, 4) };
             rowBtns.Controls.Add(new Label { Text = "Markerat avsnitt:", AutoSize = true, Margin = new Padding(0, 8, 8, 0) });
-            swapBtn = Btn("&Byt undertext…", 140, false); swapBtn.Click += (s, e) => SwapTarget();
+            swapBtn = Btn("&Byt undertext…", 130, false); swapBtn.Click += (s, e) => SwapTarget();
+            origBtn = Btn("Origi&naltext…", 112, false); origBtn.Click += (s, e) => SwapOrig();
+            tips.SetToolTip(origBtn, "Välj en undertext på filmens språk (t.ex. engelska) för avsnittet. Den behöver inte gå i takt med filmen:\nden synkas mot ljudet, kontrolleras med Whisper och blir referens för din undertext.\nHeter filen som avsnittet (t.ex. Serie.S01E01.en.srt) hittas den automatiskt, och används när filmen inte har någon egen text.");
             skipBtn = Btn("&Hoppa över", 110, false); skipBtn.Click += (s, e) => ToggleSkip();
-            openBtn = Btn("&Öppna i huvudfönstret", 190, false); openBtn.Click += (s, e) => OpenInMain();
-            undoOneBtn = Btn("Återställ a&vsnittet", 160, false); undoOneBtn.Click += (s, e) => RestoreOne();
+            openBtn = Btn("&Öppna i huvudfönstret", 180, false); openBtn.Click += (s, e) => OpenInMain();
+            undoOneBtn = Btn("Återställ a&vsnittet", 150, false); undoOneBtn.Click += (s, e) => RestoreOne();
             tips.SetToolTip(openBtn, "Läser in avsnittets film och osynkade undertext i huvudfönstret och synkar, så att du kan granska raderna och spela upp ställen i filmen.");
             tips.SetToolTip(undoOneBtn, "Tar tillbaka filen som fanns före synken, eller tar bort den nya undertexten om ingen fil fanns där.");
             tips.SetToolTip(swapBtn, "Välj en annan undertext för avsnittet (eller dubbelklicka på raden).");
-            oldBtn = Btn("Visa &gamla filen", 150, false);
+            oldBtn = Btn("Visa &gamla filen", 130, false);
             oldBtn.Click += (s, e) => { var r = Selected; if (r != null && r.Out.OldPath != null) MainForm.ShowInFolder(r.Out.OldPath); };
             tips.SetToolTip(oldBtn, "Avsnittet hade redan en undertext bredvid filmen. Den skrevs inte över och ligger kvar, så spelaren visar båda texterna.\nKnappen visar den gamla filen i mappen, så att du kan ta bort den när du har sett att den nya är bra.");
-            rowBtns.Controls.AddRange(new Control[] { swapBtn, skipBtn, openBtn, undoOneBtn, oldBtn });
+            rowBtns.Controls.AddRange(new Control[] { swapBtn, origBtn, skipBtn, openBtn, undoOneBtn, oldBtn });
             root.Controls.Add(rowBtns, 0, 3);
 
             info = new Label { Anchor = AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false, ForeColor = Theme.Muted, Margin = new Padding(0, 0, 0, 6) };
@@ -242,7 +246,7 @@ namespace TextSync
             bool newLang = o.Lang != Options.Lang;
             o.Ref = Options.Ref;
             Options = o;
-            OpenRef = null; OpenTarget = null;
+            OpenRef = null; OpenTarget = null; OpenOrig = null;
             UpdateIntro();
             if (newLang && files.Count > 0) Replan();   // en annan språkkod kan ge andra undertexter och andra filnamn
             else foreach (var r in rows) UpdateRow(r);
@@ -324,7 +328,17 @@ namespace TextSync
             foreach (var it in items)
             {
                 Row r;
-                if (it.RefPath != null && old.TryGetValue(it.RefPath, out r) && (r.Edited || r.Out.State != EpisodeState.Waiting)) { rows.Add(r); continue; }
+                if (it.RefPath != null && old.TryGetValue(it.RefPath, out r) && (r.Edited || r.Out.State != EpisodeState.Waiting))
+                {
+                    // en text på filmens språk som kom till efteråt ska kunna användas, och ett osäkert avsnitt får då en ny chans
+                    r.Item.OrigCandidates = it.OrigCandidates;
+                    if (!r.Item.OrigPicked && !MainForm.SamePath(r.Item.OrigPath, it.OrigPath))
+                    {
+                        r.Item.OrigPath = it.OrigPath;
+                        if (r.Out.State == EpisodeState.Unsure && !r.Out.Saved) r.Out = new EpisodeOutcome();
+                    }
+                    rows.Add(r); continue;
+                }
                 rows.Add(new Row { Item = it });
             }
             MarkAlreadySynced();
@@ -347,6 +361,8 @@ namespace TextSync
             if (noNumber > 0) parts.Add("Filnamn utan avsnittsnummer (t.ex. S04E01) kan inte paras ihop automatiskt. Markera filmen och klicka Byt undertext….");
             else if (noSub > 0) parts.Add(noSub == 1 ? "1 avsnitt saknar undertext. Markera det och klicka Byt undertext… om filen finns någon annanstans." : noSub + " avsnitt saknar undertext. Markera ett avsnitt och klicka Byt undertext… om filen finns någon annanstans.");
             if (noSub > 0 && otherLang > 0) parts.Add(otherLang + (otherLang == 1 ? " undertext har" : " undertexter har") + " en annan språkkod än den som står i huvudfönstret (" + Options.Lang + ") och synkas inte.");
+            int withOrig = rows.Count(r => Pending(r) && r.Item.OrigPath != null);
+            if (withOrig > 0) parts.Add((withOrig == 1 ? "1 avsnitt har" : withOrig + " avsnitt har") + " också en undertext på ett annat språk. Är den på filmens språk hjälper den synken när filmen saknar egen text och Referens står på Automatiskt. Den behöver inte gå i takt.");
             if (overwrite > 0) parts.Add((overwrite == 1 ? "1 avsnitt har redan en undertext bredvid filmen." : overwrite + " avsnitt har redan en undertext bredvid filmen.") + " Den skrivs inte över: den synkade texten sparas med \"synkad\" i namnet.");
             if (unused.Count > 0)
                 parts.Add((unused.Count == 1 ? "1 undertext används inte: " : unused.Count + " undertexter används inte: ") +
@@ -454,8 +470,11 @@ namespace TextSync
             {
                 string wanted = it.OutputPath(Options.Lang), outPath = it.FreeOutputPath(Options.Lang);
                 bool exists = wanted != null && !MainForm.SamePath(wanted, outPath);
-                text = it.Note != null ? "Väntar. " + it.Note : exists ? "Väntar – sparas med nytt namn" : "Väntar";
+                text = it.Note != null ? "Väntar. " + it.Note : it.OrigPicked && it.OrigPath != null ? "Väntar – med originaltext" : exists ? "Väntar – sparas med nytt namn" : "Väntar";
                 tip = "Sparas som " + outPath + "." + (exists ? "\n" + Path.GetFileName(wanted) + " finns redan och skrivs inte över." : "");
+                if (it.OrigPicked && it.OrigPath != null) tip += "\nOriginaltext: " + Path.GetFileName(it.OrigPath) + ".";
+                else if (!it.OrigPicked && it.OrigCandidates.Count > 0 && UsedRef != SeasonRefMode.Speech && UsedRef != SeasonRefMode.Combined)
+                    tip += "\nText på annat språk: " + string.Join(", ", it.OrigCandidates.Take(3).Select(c => Path.GetFileName(c))) + ". Den på filmens språk används om filmen saknar egen text.";
                 if (it.Note != null) { tip = it.Note + "\n" + tip; col = Theme.Warn; }
             }
             v.SubItems[0].Text = it.Title;
@@ -481,6 +500,7 @@ namespace TextSync
             foreach (Control c in new Control[] { addFolderBtn, addFilesBtn, refCombo, mkvCheck, unsureCheck, capsCheck }) c.Enabled = !busy;
             clearBtn.Enabled = !busy && rows.Count > 0;
             swapBtn.Enabled = !busy && sel != null && !sel.Out.Saved;
+            origBtn.Enabled = !busy && sel != null && sel.Item.RefIsVideo && Paired(sel.Item) && !sel.Out.Saved;
             skipBtn.Enabled = !busy && sel != null && Paired(sel.Item) && !sel.Out.Saved;
             skipBtn.Text = sel != null && sel.Out.State == EpisodeState.Done ? "Synka &igen" : sel != null && Paired(sel.Item) && !sel.Item.Include ? "T&a med" : "&Hoppa över";
             openBtn.Enabled = !busy && sel != null && Paired(sel.Item);
@@ -572,6 +592,8 @@ namespace TextSync
             if (busy) return;
             if (MainForm.IsMkv(path) || Audio.IsVideo(path)) { SetStatus("Det måste vara en undertext (" + Srt.FormatList + "), inte en film.", false); return; }
             if (MainForm.SamePath(path, r.Item.RefPath)) { SetStatus("Det är samma fil som referensen.", false); return; }
+            // samma fil kan inte vara både undertexten och originaltexten
+            if (MainForm.SamePath(path, r.Item.OrigPath)) { r.Item.OrigPath = null; r.Item.OrigPicked = false; }
             r.Item.TargetPath = path;
             if (!r.Item.Candidates.Any(c => MainForm.SamePath(c, path))) r.Item.Candidates.Insert(0, path);
             r.Item.Note = null;
@@ -580,6 +602,57 @@ namespace TextSync
             r.Out = new EpisodeOutcome();
             UpdateRow(r);
             SetStatus("", false);
+            UpdateButtons();
+        }
+
+        // Separat text på filmens språk för avsnittet: välj bland dem som hör till filmen, en annan fil, eller ingen
+        void SwapOrig()
+        {
+            var r = Selected;
+            if (busy || r == null || r.Out.Saved || !r.Item.RefIsVideo) return;
+            var it = r.Item;
+            var all = it.OrigCandidates.Concat(it.Candidates.Where(c => SeasonPlan.LangOf(c) == null)).Where(c => !MainForm.SamePath(c, it.TargetPath)).ToList();
+            if (all.Count == 0 && it.OrigPath == null) { PickOrigFile(r); return; }
+            if (it.OrigPath != null && !all.Any(c => MainForm.SamePath(c, it.OrigPath))) all.Insert(0, it.OrigPath);
+            var menu = new ContextMenuStrip();
+            foreach (var c in all)
+            {
+                string path = c;
+                menu.Items.Add(new ToolStripMenuItem(Path.GetFileName(path).Replace("&", "&&"), null, (s, e) => SetOrig(r, path)) { ToolTipText = path, Checked = it.OrigPicked && MainForm.SamePath(path, it.OrigPath) });
+            }
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(new ToolStripMenuItem("Välj en annan fil…", null, (s, e) => PickOrigFile(r)));
+            menu.Items.Add(new ToolStripMenuItem("Använd ingen originaltext", null, (s, e) => SetOrig(r, null)) { Checked = it.OrigPicked && it.OrigPath == null });
+            Theme.ApplyMenu(menu);
+            menu.Closed += (s, e) => BeginInvoke(new Action(menu.Dispose));
+            menu.Show(origBtn, new Point(0, origBtn.Height));
+        }
+
+        void PickOrigFile(Row r)
+        {
+            using (var d = new OpenFileDialog { Title = "Välj undertexten på filmens språk (t.ex. engelska) för " + r.Item.Title, Filter = Srt.OpenFilter })
+            {
+                try { d.InitialDirectory = Path.GetDirectoryName(r.Item.OrigPath ?? r.Item.RefPath); } catch { }
+                if (d.ShowDialog(this) == DialogResult.OK) SetOrig(r, d.FileName);
+            }
+        }
+
+        // path = null: ingen originaltext används för avsnittet
+        void SetOrig(Row r, string path)
+        {
+            if (busy) return;
+            if (path != null && !MainForm.IsSubFile(path)) { SetStatus("Det måste vara en undertext (" + Srt.FormatList + ").", false); return; }
+            if (path != null && MainForm.SamePath(path, r.Item.TargetPath)) { SetStatus("Det är samma fil som undertexten som ska synkas. Välj texten på filmens språk.", false); return; }
+            if (r.Item.OrigPicked && MainForm.SamePath(path, r.Item.OrigPath)) return;
+            r.Item.OrigPath = path;
+            r.Item.OrigPicked = true;
+            r.Edited = true;
+            // ett avsnitt som redan är synkat går bara tillbaka i kön när en text väljs, inte när den väljs bort
+            if (path == null && r.Out.State == EpisodeState.Done) { UpdateRow(r); return; }
+            if (path != null) r.Item.Include = true;
+            if (r.Out.State != EpisodeState.Restored) r.Out = new EpisodeOutcome();
+            UpdateRow(r);
+            SetStatus(path == null ? "Ingen originaltext används för " + r.Item.Title + "." : Path.GetFileName(path) + " används som originaltext för " + r.Item.Title + ".", false);
             UpdateButtons();
         }
 
@@ -606,6 +679,16 @@ namespace TextSync
             var en = r.Out.Entry;
             if (en != null && !en.Restored && en.Kept != null && MainForm.SamePath(en.Path, target) && File.Exists(en.Kept)) target = en.Kept;
             OpenRef = r.Item.RefPath; OpenTarget = target;
+            // samma originaltext som i kön. Är avsnittet inte synkat än avgörs den på samma sätt som i kön.
+            OpenOrig = r.Out.OrigUsed;
+            if (r.Item.RefIsVideo && (r.Out.State == EpisodeState.Waiting || r.Out.State == EpisodeState.Done || r.Out.State == EpisodeState.Restored))
+                try
+                {
+                    bool wok = Tools.WhisperReady() && Audio.WhisperDevice >= 0;
+                    var c = SeasonSync.ChooseRef(r.Item.RefPath, UsedRef, wok);
+                    OpenOrig = SeasonSync.OrigFor(r.Item, c, UsedRef, wok, c.NoText);
+                }
+                catch (Exception ex) { Log.Info("Säsong: referensen kunde inte avgöras för " + r.Item.RefPath + ": " + ex.Message); }   // huvudfönstret visar felet
             DialogResult = DialogResult.OK;
         }
 
@@ -641,7 +724,9 @@ namespace TextSync
             try
             {
                 Options.Ref = (SeasonRefMode)refCombo.SelectedIndex;
-                var films = todo.Where(r => r.Item.RefIsVideo).Select(r => r.Item.RefPath).ToList();
+                var filmItems = todo.Where(r => r.Item.RefIsVideo).Select(r => r.Item).ToList();
+                var films = filmItems.Select(i => i.RefPath).ToList();
+                int picked = filmItems.Count(i => i.OrigPicked && i.OrigPath != null);   // egenvalda originaltexter behöver alltid Whisper
                 bool anyText = todo.Any(r => !r.Item.RefIsVideo);   // något avsnitt synkas mot en text (SRT eller filmens textspår)
                 if (films.Count > 0)
                 {
@@ -649,15 +734,19 @@ namespace TextSync
                     await main.PrepareGpu();
                     Options.WhisperOk = Tools.WhisperReady() && Audio.WhisperDevice >= 0;
                     var mode = Options.Ref; bool wok = Options.WhisperOk;
-                    bool needAudio = false, needWhisper = false; int nAudio = 0;
+                    bool needAudio = false, needWhisper = false; int nAudio = 0, nOrig = 0;
                     await Task.Run(() =>
                     {
-                        foreach (var f in films)
+                        foreach (var fi in filmItems)
                         {
+                            string f = fi.RefPath;
                             if (token.IsCancellationRequested) break;
                             try
                             {
                                 var c = SeasonSync.ChooseRef(f, mode, wok);
+                                // en separat text på filmens språk synkas mot ljudet med Whisper och blir referensen
+                                if (SeasonSync.OrigFor(fi, c, mode, wok, c.NoText) != null) { needAudio = needWhisper = true; anyText = true; continue; }
+                                if (SeasonSync.OrigFor(fi, c, mode, true, c.NoText) != null) nOrig++;
                                 if (c.Audio) { needAudio = true; nAudio++; if (c.Mode != AudioMode.Speech) needWhisper = true; }
                                 else
                                 {
@@ -672,7 +761,7 @@ namespace TextSync
                     // Filmer utan textspår synkas mot ljudet. Finns inte Whisper (eller inget NVIDIA-kort) väljer användaren själv:
                     // A+B, som kan behöva en nedladdning eller ta lång tid, eller A som går fort (ägarens svar 2026-11-11).
                     bool asked = false;
-                    if ((mode == SeasonRefMode.Auto || mode == SeasonRefMode.AutoTimes) && needAudio && !wok)
+                    if ((mode == SeasonRefMode.Auto || mode == SeasonRefMode.AutoTimes) && nAudio > 0 && !wok)
                     {
                         bool ready = Tools.WhisperReady(), gpu = Audio.WhisperDevice >= 0;
                         int pick = ConfirmDialog.Choose(this, MainForm.Caption,
@@ -680,18 +769,19 @@ namespace TextSync
                             "•  Ljud A+B (säkrast): taligenkänningen Whisper hör vad som sägs." +
                             (ready ? "" : " Verktygen behöver laddas ner först. Programmet visar hur stort det är och frågar innan något hämtas.") +
                             (gpu ? " Tar ungefär en minut per avsnitt." : " Utan NVIDIA-grafikkort tar det ungefär lika lång tid som att se avsnitten.") + "\n\n" +
-                            "•  Ljud A (snabbt): hittar var det pratas. Tar ungefär en minut per avsnitt" + (Tools.IsInstalled(Tools.Ffmpeg) ? "." : ", och behöver bara det lilla verktyget ffmpeg."),
+                            "•  Ljud A (snabbt): hittar var det pratas. Tar ungefär en minut per avsnitt" + (Tools.IsInstalled(Tools.Ffmpeg) ? "." : ", och behöver bara det lilla verktyget ffmpeg.") +
+                            (nOrig == 0 ? "" : "\n\n" + (nOrig == 1 ? "1 av avsnitten har" : nOrig + " av avsnitten har") + " en separat undertext på filmens språk, som gör synken säkrare. Den används bara med A+B."),
                             ready ? "Använd A+B" : "Ladda ner och använd A+B", "Använd A", "Avbryt");
                         if (pick == 0) { endNote = "Avbrutet."; return; }
-                        if (pick == 1) { Options.WhisperOk = true; needWhisper = true; asked = true; }
+                        if (pick == 1) { Options.WhisperOk = true; needWhisper = true; asked = true; if (nOrig > 0) anyText = true; }
                         Log.Info("Säsong: " + nAudio + " avsnitt utan textspår, valt " + (pick == 1 ? "A+B" : "A"));
                     }
                     // frågan kommer före nedladdningen, som i huvudfönstret
                     if (!asked && needWhisper && Audio.WhisperDevice < 0 && !ConfirmDialog.Ask(this, MainForm.Caption,
                         "Taligenkänningen (Whisper) körs på processorn, eftersom inget NVIDIA-grafikkort är valt.\n\n" +
-                        "Det tar ungefär lika lång tid som att se avsnitten (" + films.Count + " st). Välj " + (mode == SeasonRefMode.AutoCheck ? "\"Automatiskt – filmens text, annars filmens ljud\"" : "\"Filmens ljud A – taldetektering\"") + " i listan Referens om det ska gå fort.",
+                        "Det tar ungefär lika lång tid som att se avsnitten (" + films.Count + " st). " + (picked > 0 ? "Ta bort originaltexterna du har valt (knappen Originaltext…) och välj \"Filmens ljud A – taldetektering\" i listan Referens" : "Välj " + (mode == SeasonRefMode.AutoCheck ? "\"Automatiskt – filmens text, annars filmens ljud\"" : "\"Filmens ljud A – taldetektering\"") + " i listan Referens") + " om det ska gå fort.",
                         "Fortsätt", "Avbryt")) { endNote = "Avbrutet."; return; }
-                    if (needAudio && !await main.EnsureTools(needWhisper, token, this, Progress)) { endNote = mode == SeasonRefMode.AutoCheck ? "Avbrutet – verktygen för Whisper-kontroll hämtades inte." : "Avbrutet – verktygen för synk mot ljudet hämtades inte."; return; }
+                    if (needAudio && !await main.EnsureTools(needWhisper, token, this, Progress)) { endNote = mode == SeasonRefMode.AutoCheck ? "Avbrutet – verktygen för Whisper-kontroll hämtades inte." : "Avbrutet – verktygen för synk mot ljudet hämtades inte." + (picked > 0 ? " Originaltexterna du har valt kräver Whisper. Ta bort dem med Originaltext… om du vill synka utan." : ""); return; }
                 }
                 // Betydelsejämförelsen (Inställningar): verktygen hämtas en gång före kön. Utan dem synkas avsnitten som vanligt.
                 // Frågan kommer bara om något avsnitt har en text som referens (mot ljud används jämförelsen inte).

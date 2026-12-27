@@ -2,6 +2,19 @@
 
 Nyast först.
 
+## 2026-12-28 – 2.4.42: Separat text på filmens språk i Hel säsong
+- **Område:** Hel säsong
+- **Önskemål (ägaren):** stöd för separat engelsk text i Hel säsong också. Ersätter 2.4.41:s tips att gå via huvudfönstret.
+- **Beslut:**
+  - **Hittas automatiskt:** undertexter med en annan språkkod än den önskade som hör till avsnittet (`SeasonItem.OrigCandidates`). Tvingad text räknas inte. En fil utan språkkod gissas aldrig, men går att välja själv.
+  - **Används automatiskt bara när filmen saknar egen text**, Referens står på Automatiskt, Whisper kan användas och texten är på ljudspårets språk (`SeasonSync.OrigFor`). Filmens egen text är säkrare och går fortare.
+  - **Knappen Originaltext…** väljer en fil för ett avsnitt, eller ingen. Ett eget val gäller alltid, även om filmen har egen text.
+  - **Går den inte att använda** (fel språk, inget ljud) synkas avsnittet som om den inte fanns. Det står på raden och under listan.
+  - Samma kedja som i huvudfönstret (`TextCheck.AlignFilm`), så att **Öppna i huvudfönstret** visar samma resultat.
+- **Provat i fönstret** med fyra avsnitt på 12 minuter ur 17 Again: engelsk text med fel tider (Bra, 120 av 120 svenska rader inom 0,3 s), ingen engelsk text (ljudet, Kontrollera och tips), text på fel språk (ljudet, och det stod på raden) och film med egen bildtext (den användes). Också egna val med knappens funktion och Öppna i huvudfönstret. Ej provat: menyn och filväljaren med musen, och en dator utan NVIDIA-kort.
+- **Granskat** av en oberoende granskare: inget blockerande, åtta fynd som alla är rättade. Viktigast: språkkoder som `en-US` kändes inte igen, undertexten som synkas kunde bli sin egen referens, en text till en annan version av filmen gav sämre resultat än ljudet (nu används ljudet), och Öppna i huvudfönstret kunde ta med fel text.
+- **Test:** 356 av 356 kontroller (5 nya).
+
 ## 2026-12-27 – 2.4.41: Tips när en separat text på filmens språk hjälper
 - **Område:** huvudfönstret (ruta 1 och resultatet), Hel säsong, Hjälp, vanliga frågor
 - **Önskemål (ägaren):** ge tips i programmet när en extern engelsk text, även en som inte är i synk, kan hjälpa.

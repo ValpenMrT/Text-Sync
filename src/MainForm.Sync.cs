@@ -78,16 +78,10 @@ namespace TextSync
                     SyncResult coarse = null;
                     var chk = await Task.Run(() =>
                     {
-                        var sp = Audio.GetReference(path, new AudioRefOption { Mode = AudioMode.Speech, AudioIndex = oo.AudioIndex },
-                            (p, s) => { token.ThrowIfCancellationRequested(); Progress(p * 20 / 100, s); }, token);
                         string wl;
-                        var words = Audio.GetWords(path, oo.AudioIndex, (p, s) => { token.ThrowIfCancellationRequested(); Progress(20 + p * 35 / 100, s); }, token, out wl);
-                        origLang = wl ?? "";
-                        var images = Ocr.OtherTimes(path, 0, (p, s) => { token.ThrowIfCancellationRequested(); Progress(55 + p * 10 / 100, s); }, token);
-                        Progress(65, "Synkar originaltexten mot ljudet…");
-                        return TextCheck.AlignToAudio(oo.Cues, words, sp.Cues.Select(c => new Iv(c.Start, c.End)).ToList(), new SyncOptions { Mode = SyncMode.Smart, DetectFramerate = true },
-                            (p, s) => { token.ThrowIfCancellationRequested(); Progress(65 + p * 5 / 100, s); }, out coarse,
-                            text => TextCheck.ListenAgain(text, words, path, oo.AudioIndex, wl, (p, s) => { token.ThrowIfCancellationRequested(); Progress(70 + p * 28 / 100, s); }, token), images, token);
+                        var c = TextCheck.AlignFilm(path, oo.AudioIndex, oo.Cues, Progress, token, out coarse, out wl);
+                        origLang = wl;
+                        return c;
                     });
                     refc = chk.Corrected;
                     origSynced = chk.Corrected; origUsed = oo;

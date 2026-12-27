@@ -1328,9 +1328,25 @@ namespace TextSync
                 var s2 = SeasonPlan.Build(new[] { P("A.S01E01.mkv"), P("A.S01E01.en.srt"), P("A.S01E01.sv.srt") }, "sv", out un);
                 Check("Säsong: med svensk och engelsk text är den svenska målet, och den engelska finns inte bland kandidaterna",
                     s2.Count == 1 && s2[0].TargetPath == P("A.S01E01.sv.srt") && s2[0].Candidates.Count == 1 && s2[0].Candidates[0] == P("A.S01E01.sv.srt") && s2[0].Note == null &&
-                    un.Count == 1 && un[0] == P("A.S01E01.en.srt"));
+                    un.Count == 0 && s2[0].OrigPath == P("A.S01E01.en.srt") && !s2[0].OrigPicked);
+                // separat text på filmens språk: bara när filmen saknar egen text, Whisper kan användas och språket är ljudets
+                var o1 = SeasonPlan.Build(new[] { P("A.S01E01.mkv"), P("A.S01E01.da.srt"), P("a 1x01.en.srt"), P("A.S01E01.en.forced.srt"), P("a 1x01.en.sdh.srt"), P("A.S01E01.sv.srt") }, "sv", out un)[0];
+                Func<string, SeasonRefMode, bool, bool, string> valet = (lang, m, w, none) => SeasonSync.OrigFor(o1, new RefChoice { AudioLanguage = lang }, m, w, none);
+                Check("Säsong: originaltexten är engelska först, tvingad text räknas inte, och valet följer ljudets språk",
+                    o1.OrigCandidates.Count == 3 && valet("en-US", SeasonRefMode.Auto, true, true) == P("a 1x01.en.srt") && o1.OrigPath == P("a 1x01.en.srt") && valet("eng", SeasonRefMode.Auto, true, true) == P("a 1x01.en.srt") &&
+                    valet("dan", SeasonRefMode.Auto, true, true) == P("A.S01E01.da.srt") && valet("fre", SeasonRefMode.Auto, true, true) == null && valet("und", SeasonRefMode.Auto, true, true) == P("a 1x01.en.srt"));
+                Check("Säsong: originaltexten används inte när filmen har egen text, när ljudet är valt eller utan Whisper",
+                    valet("eng", SeasonRefMode.Auto, true, false) == null && valet("eng", SeasonRefMode.Speech, true, true) == null && valet("eng", SeasonRefMode.Combined, true, true) == null &&
+                    valet("eng", SeasonRefMode.Auto, false, true) == null && valet("eng", SeasonRefMode.AutoCheck, false, true) != null);
+                string realT = o1.TargetPath; o1.TargetPath = P("a 1x01.en.srt");
+                Check("Säsong: undertexten som synkas blir aldrig sin egen originaltext", valet("eng", SeasonRefMode.Auto, true, true) != o1.TargetPath);
+                o1.TargetPath = realT;
+                o1.OrigPicked = true; o1.OrigPath = P("egen.srt");
+                bool own1 = valet("fre", SeasonRefMode.Speech, false, false) == P("egen.srt");
+                o1.OrigPath = null;
+                Check("Säsong: en originaltext som användaren har valt gäller alltid, och ingen betyder ingen", own1 && valet("eng", SeasonRefMode.Auto, true, true) == null);
                 s2 = SeasonPlan.Build(new[] { P("A.S01E01.mkv"), P("A.S01E01.en.srt") }, "sv", out un);
-                Check("Säsong: en text på ett annat språk blir aldrig mål", s2.Count == 1 && s2[0].TargetPath == null && !s2[0].Include && un.Count == 1);
+                Check("Säsong: en text på ett annat språk blir aldrig mål", s2.Count == 1 && s2[0].TargetPath == null && !s2[0].Include && un.Count == 0);
                 s2 = SeasonPlan.Build(new[] { P("A.S01E01.mkv"), P("A.S01E01.en.srt"), P("a 1x01.srt"), P("A.S01E01.swe.srt") }, "swe", out un);
                 Check("Säsong: text med önskat språk går före text utan språkkod, och swe räknas som sv",
                     s2.Count == 1 && s2[0].TargetPath == P("A.S01E01.swe.srt") && s2[0].Note == null && s2[0].Candidates.Count == 2 && s2[0].Candidates[1] == P("a 1x01.srt"));
@@ -1595,6 +1611,13 @@ namespace TextSync
                     var chW = SeasonSync.ChooseRef(plan[1].RefPath, SeasonRefMode.AutoCheck, false);
                     var rW = SeasonSync.SyncOne(plan[1], new SeasonOptions { Lang = "sv", Ref = SeasonRefMode.AutoCheck }, () => run, (a, b) => { }, System.Threading.CancellationToken.None);
                     Check("Hel säsong: Whisper-kontroll som inte går att göra stoppar inte synken, och beskedet säger det", chW.Track != null && chW.Mode == AudioMode.Combined && rW.Saved && inSync(rW.Entry.Path) && rW.Text.Contains("utan Whisper-kontroll") && rW.Detail.Contains("gick inte att göra"));
+                    // en originaltext som inte går att använda (filmen saknar ljud) stoppar inte heller synken
+                    string tOrig = Path.Combine(sd, "Subs", "serie 1x02.en.srt");
+                    Srt.Save(tOrig, o2);
+                    var itO = new SeasonItem { RefPath = plan[1].RefPath, RefIsVideo = true, TargetPath = plan[1].TargetPath, OrigPath = tOrig, OrigPicked = true, Include = true };
+                    var rO = SeasonSync.SyncOne(itO, new SeasonOptions { Lang = "sv" }, () => run, (a, b) => { }, System.Threading.CancellationToken.None);
+                    Check("Hel säsong: en originaltext som inte går att använda stoppar inte synken, och beskedet säger det",
+                        rO.Saved && rO.OrigUsed == null && inSync(rO.Entry.Path) && rO.Text.Contains("utan originaltexten") && rO.Detail.Contains("användes inte"));
                     // stora bokstäver rättas när det är valt, och annars står det i beskedet
                     string tCaps = Path.Combine(sd, "Subs", "serie 1x02 versal.srt");
                     Srt.Save(tCaps, Distort(o2, t => t + 900).Select(c => new Cue(c.Start, c.End, "VI ÅKER TILL STOCKHOLM.")).ToList());
@@ -1627,7 +1650,7 @@ namespace TextSync
                     // återställning: det som fanns före kommer tillbaka, och den nya filen tas bort
                     var undone = SeasonUndo.RestoreAll(SeasonUndo.Latest());
                     Check("Hel säsong: Återställ tar bort alla filer som säsongssynken sparade, och det som fanns före är orört",
-                        undone.Count == 8 && undone.All(x => x.Outcome == RestoreOutcome.Removed) && Directory.GetFiles(sd, "*.synkad*.srt").Length == 0 &&
+                        undone.Count == 9 && undone.All(x => x.Outcome == RestoreOutcome.Removed) && Directory.GetFiles(sd, "*.synkad*.srt").Length == 0 &&
                         File.ReadAllBytes(t1).SequenceEqual(orig1) && !File.Exists(out2) && File.Exists(t2) && File.Exists(t3) && SeasonUndo.Latest() == null);
                     Check("Hel säsong: filmerna rörs aldrig", new[] { "Serie.S01E01.mkv", "Serie.S01E02.mkv", "Serie.S01E03.mkv" }.All(f => File.Exists(Path.Combine(sd, f))));
 

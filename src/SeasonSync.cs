@@ -35,6 +35,7 @@ namespace TextSync
         public string Detail = "";    // mer i tipsrutan
         public UndoEntry Entry;       // filen som sparades (null = inget sparat)
         public UndoRun Run;           // omgången som Entry hör till
+        public string OrigUsed;       // den separata texten på filmens språk som användes som referens (null = ingen)
         public string OldPath;        // undertexten som redan fanns bredvid filmen och inte skrevs över (null = ingen)
         public string DonePath;      // filen som en tidigare säsongssynk sparade (bara när State = Done)
         public UndoEntry MkvEntry;    // MKV-kopian med undertexten inlagd (null = ingen skapad)
@@ -49,6 +50,7 @@ namespace TextSync
         public AudioMode Mode;
         public int AudioIndex;
         public bool NoText = true;    // filmen har ingen egen text att synka mot (bara MKV-filer undersöks)
+        public string AudioLanguage = "";   // ljudspårets språkkod, tom när den är okänd
         public bool Audio { get { return Track == null; } }
     }
 
@@ -84,11 +86,29 @@ namespace TextSync
             }
             else streams = Audio.ListAudioStreams(film);
             if (streams.Count > 0) c.AudioIndex = Audio.PickAudio(streams);
+            if (c.AudioIndex >= 0 && c.AudioIndex < streams.Count) c.AudioLanguage = streams[c.AudioIndex].Language ?? "";
             return c;
         }
 
-        // Hel säsong har ingen egen plats för en sådan undertext, så tipset visar vägen via huvudfönstret
-        const string OrigTip = "Tips: har du en undertext till avsnittet på filmens språk (t.ex. engelska), öppna avsnittet i huvudfönstret och lägg till den i ruta 1. Den behöver inte gå i takt med filmen.";
+        // Den separata texten på filmens språk som ska vara referens för avsnittet, eller null.
+        // Har användaren valt själv gäller det. Annars bara när filmen saknar egen text, Referens står på Automatiskt och Whisper kan användas,
+        // och bara en text på samma språk som ljudspåret (okänt ljudspråk: engelska först).
+        public static string OrigFor(SeasonItem it, RefChoice c, SeasonRefMode mode, bool whisperOk, bool noText)
+        {
+            if (!it.RefIsVideo) return null;
+            if (it.OrigPicked) return MainForm.SamePath(it.OrigPath, it.TargetPath) ? null : it.OrigPath;
+            if (!noText || mode == SeasonRefMode.Speech || mode == SeasonRefMode.Combined || (!whisperOk && mode != SeasonRefMode.AutoCheck)) return null;
+            // filmen kan ha koder som "en-US" och "nb"
+            string lang = MainForm.Norm((c.AudioLanguage ?? "").Split('-')[0]);
+            if (lang == "nb" || lang == "nn" || lang == "nno") lang = "no";
+            var texts = it.OrigCandidates.Where(f => !MainForm.SamePath(f, it.TargetPath));   // undertexten som synkas får aldrig bli sin egen referens
+            return lang == null || lang == "und" ? texts.FirstOrDefault() : texts.FirstOrDefault(f => SeasonPlan.LangOf(f) == lang);
+        }
+
+        // Knappen Originaltext… är låst medan avsnittet har en sparad undertext, som Byt undertext…
+        const string OrigTip = "Tips: har du en undertext till avsnittet på filmens språk (t.ex. engelska)? Den behöver inte gå i takt med filmen. ";
+        const string OrigTipSaved = OrigTip + "Klicka Återställ avsnittet, välj den med Originaltext… och synka igen.";
+        const string OrigTipUnsaved = OrigTip + "Välj den med Originaltext… och synka igen.";
 
         // Synkar ett avsnitt och sparar resultatet via SeasonUndo (så att det går att återställa).
         // Ett osäkert resultat sparas inte. Fel kastas som undantag och visas av den som anropar.
@@ -116,6 +136,7 @@ namespace TextSync
             bool origHelps = false;   // filmen saknar egen text att synka mot
             bool refIsText = true, truncated = false, hasText = true;   // hasText = false: bara tiderna i bildtexten gick att läsa
             bool listened = false, checkFailed = false, split = false;   // Whisper-kontrollen av filmens text
+            string origUsed = null, wrongOrig = null; bool origFailed = false;   // separat text på filmens språk
             string how;
             if (!it.RefIsVideo)
             {
@@ -127,7 +148,37 @@ namespace TextSync
             {
                 var choice = ChooseRef(it.RefPath, o.Ref, o.WhisperOk);
                 how = "";
-                if (choice.Track != null && choice.Track.IsImage)
+                // Separat text på filmens språk: synkas mot ljudet och kontrolleras med Whisper, som i huvudfönstret.
+                // Går den inte att använda (fel språk, fel avsnitt) synkas avsnittet ändå, som om den inte fanns, och det står på raden.
+                Func<string, List<Cue>> readOrig = path =>
+                {
+                    try
+                    {
+                        var cues = Markup.FixAll(Srt.Load(path));
+                        if (cues.Count < 5) throw new UserMessageException("Den innehåller nästan inga repliker.");
+                        SyncResult coarse; string wl;
+                        var chk = TextCheck.AlignFilm(it.RefPath, choice.AudioIndex, cues, (p, s) => progress(p * 80 / 100, s), ct, out coarse, out wl);
+                        // en text som bara delvis passar (annan version av filmen) är sämre än ljudet. Har användaren valt den själv används den, med beskedet Kontrollera
+                        if (chk.Split && !it.OrigPicked) throw new UserMessageException("Den passar bara delvis ihop med ljudet, så den hör troligen till en annan version av filmen.");
+                        origUsed = path; listened = true; split = chk.Split;
+                        wrongOrig = EpisodeId.Mismatch(it.RefPath, path, "Undertexten på originalspråket", "filmen");
+                        how = "originaltexten " + Path.GetFileName(path) + ", synkad mot filmens ljud";
+                        notes.Add(chk.Summary("originaltexten"));
+                        return chk.Corrected;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (ex is OperationCanceledException || ct.IsCancellationRequested) throw;
+                        Log.Error("Säsong: originaltexten " + path + " gick inte att använda", ex);
+                        origFailed = true;
+                        notes.Add("Originaltexten " + Path.GetFileName(path) + " användes inte: " + MainForm.Friendly(ex));
+                        return null;
+                    }
+                };
+                string orig = OrigFor(it, choice, o.Ref, o.WhisperOk, choice.NoText);
+                if (orig != null) refc = readOrig(orig);
+                if (refc != null) { }
+                else if (choice.Track != null && choice.Track.IsImage)
                 {
                     PgsText pt;
                     try { pt = Ocr.Read(it.RefPath, choice.Track, (p, s) => { ct.ThrowIfCancellationRequested(); progress(p * 40 / 100, s); }, ct, false, o.Ref == SeasonRefMode.AutoTimes); }
@@ -149,7 +200,13 @@ namespace TextSync
                     how = "filmens textspår (" + choice.Track + ")";
                     if (refc.Count < 5) refc = null;   // nästan tomt spår: använd ljudet i stället
                 }
-                if (refc != null && o.Ref == SeasonRefMode.AutoCheck)
+                // filmens textspår var nästan tomt: då kan en text bredvid filmen hjälpa
+                if (refc == null && choice.Track != null && !origFailed)
+                {
+                    orig = OrigFor(it, choice, o.Ref, o.WhisperOk, true);
+                    if (orig != null) refc = readOrig(orig);
+                }
+                if (refc != null && origUsed == null && o.Ref == SeasonRefMode.AutoCheck)
                 {
                     // samma kontroll som "+ Whisper-kontroll" i huvudfönstret. Går den inte att göra synkas avsnittet ändå, och det står på raden
                     if (!hasText) { checkFailed = true; notes.Add("Whisper-kontrollen gjordes inte, eftersom texten i bilderna inte gick att läsa."); }
@@ -183,9 +240,10 @@ namespace TextSync
 
             // samma varningar som huvudfönstret visar i en ruta: här blir de en anmärkning, och avsnittet får beskedet Kontrollera
             string wrongEp = EpisodeId.Mismatch(it.RefPath, it.TargetPath, "Texten", it.RefIsVideo ? "filmen" : "referensen");
-            string wrongLen = refIsText && !truncated ? EpisodeId.LengthMismatch(refc, tgt, it.RefIsVideo ? "filmens text" : "referensen") : null;
+            string wrongLen = refIsText && !truncated ? EpisodeId.LengthMismatch(refc, tgt, origUsed != null ? "originaltexten" : it.RefIsVideo ? "filmens text" : "referensen") : null;
             if (wrongEp != null) notes.Add(wrongEp);
             if (wrongLen != null) notes.Add(wrongLen);
+            if (wrongOrig != null) notes.Add(wrongOrig);
             if (truncated) notes.Add("Filmen verkar vara ofullständig – bara en del av referensen kunde läsas.");
 
             int basePct = refIsText && !listened ? 40 : 80;
@@ -219,7 +277,7 @@ namespace TextSync
             notes.AddRange(r.Notes);
             Log.Info("Säsong " + it.Title + ": ref=" + it.RefPath + " (" + how + "), mål=" + it.TargetPath + ", " + r.Method + ", " + q.LogText() + (r.Meaning != null ? ", betydelse: " + r.Meaning.LogText() : "") + (lineWork != null ? ", radindelning: " + lineWork : ""));
 
-            var res = new EpisodeOutcome();
+            var res = new EpisodeOutcome { OrigUsed = origUsed };
             var detail = new List<string>();
             bool unsure = q.Verdict == Verdict.Unsure;
             if ((unsure && !o.SaveUnsure) || output.Count(c => c.End > 0) == 0)
@@ -228,7 +286,7 @@ namespace TextSync
                 res.Text = "✖ Osäkert – inte sparad";
                 detail.Add("Texten verkar inte passa " + (it.RefIsVideo ? "filmen" : "referensen") + ". Den kan höra till ett annat avsnitt eller en annan version. Ingenting har sparats.");
                 detail.Add("Byt undertext och synka igen, eller öppna avsnittet i huvudfönstret för att se resultatet.");
-                if (origHelps) detail.Add(OrigTip);
+                if (origHelps && !origFailed) detail.Add(OrigTipUnsaved);
             }
             else
             {
@@ -256,11 +314,12 @@ namespace TextSync
                 byte[] bytes = Srt.Encode(Srt.ToSrt(output), Srt.SaveFormat, out cp, out replaced);
                 res.Run = getRun();   // omgången skapas först när något ska sparas
                 res.Entry = SeasonUndo.Write(res.Run, outPath, bytes, it.Title);
-                bool good = q.Verdict == Verdict.Good && wrongEp == null && wrongLen == null && !truncated && !split;
+                bool good = q.Verdict == Verdict.Good && wrongEp == null && wrongLen == null && wrongOrig == null && !truncated && !split;
                 res.State = unsure ? EpisodeState.Unsure : good ? EpisodeState.Good : EpisodeState.Check;
                 res.Text = unsure ? "✖ Osäkert – sparad ändå" : good ? "✔ Bra – sparad" : "⚠ Kontrollera – sparad";
                 if (capsDone) res.Text += ", stora bokstäver rättade";
                 if (checkFailed) res.Text += ", utan Whisper-kontroll";
+                if (origFailed) res.Text += ", utan originaltexten";
                 detail.Add("Sparad: " + outPath);
                 if (!MainForm.SamePath(outPath, wanted))
                 {
@@ -274,7 +333,7 @@ namespace TextSync
                 else if (!good)
                     detail.Add(q.Sparse ? "Referensen har för lite text för att synken ska kunna bedömas. Öppna avsnittet i huvudfönstret och kontrollera några rader."
                         : "Synken är inte helt säker. Öppna avsnittet i huvudfönstret för att se de svaga ställena." + (refIsText ? "" : " Filmens ljud A+B i listan Referens är säkrare än A."));
-                if (origHelps && res.State != EpisodeState.Good) detail.Add(OrigTip);
+                if (origHelps && !origFailed && res.State != EpisodeState.Good) detail.Add(OrigTipSaved);
                 Log.Info("Säsong " + it.Title + ": sparad " + outPath + (res.Entry.Kept != null ? " (den gamla filen finns i " + res.Entry.Kept + ")" : ""));
             }
             if (wantMkv && res.Entry != null)

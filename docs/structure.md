@@ -18,8 +18,8 @@ src/
   MainForm.Caps.cs   Länken "Rätta stora bokstäver" i ruta 2 och i menyn, och Spara texten utan synk
   MainForm.Save.cs   Spara SRT med säkerhetskopia, lägga in i MKV
   MainForm.Play.cs   Spela upp filmen runt en rad med ffplay (▶ i listan), med de synkade raderna ovanpå
-  SeasonDialog.cs  Fönstret Hel säsong: listan med avsnitt, kön (Synka alla, Avbryt), Byt undertext, Återställ
-  SeasonSync.cs    Synkar ett avsnitt i kön utan gränssnitt: väljer referens (textspår eller ljud), synkar, bedömer och sparar via SeasonUndo
+  SeasonDialog.cs  Fönstret Hel säsong: listan med avsnitt, kön (Synka alla, Avbryt), Byt undertext, Originaltext, Återställ
+  SeasonSync.cs    Synkar ett avsnitt i kön utan gränssnitt: väljer referens (textspår, separat originaltext eller ljud), synkar, bedömer och sparar via SeasonUndo
   Season.cs        Parar ihop filmer och undertexter efter avsnittsnummer (SeasonPlan) och återställer en säsongssynk (SeasonUndo, %LOCALAPPDATA%\TextSync\undo)
   Timeline.cs      Tidslinjen under listan (TimelinePanel)
   SettingsDialog.cs Dialogen Inställningar: utseende, bildfrekvensfel, betydelsejämförelse, godkänn förslag automatiskt, text för hörselskadade, formatering.

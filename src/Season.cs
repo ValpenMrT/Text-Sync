@@ -18,6 +18,9 @@ namespace TextSync
         public bool RefIsVideo;
         public string TargetPath;            // undertexten som ska synkas. null = saknas
         public List<string> Candidates = new List<string>();   // alla SRT-filer som kan vara mål för avsnittet, TargetPath först
+        public string OrigPath;              // separat text på filmens språk (t.ex. Film.en.srt). Den behöver inte gå i takt. null = ingen
+        public bool OrigPicked;              // användaren har valt OrigPath själv (null = ingen ska användas). Annars används den bara när filmen saknar egen text
+        public List<string> OrigCandidates = new List<string>();   // texter på andra språk som hör till filmen, engelska först
         public string Note;                  // svensk anmärkning till användaren, eller null
         public bool Include;                 // ska synkas (false när något saknas)
 
@@ -157,6 +160,7 @@ namespace TextSync
         // 4. Mål bland ett avsnitts SRT-filer: först de med önskat språk. Finns ingen sådan: de utan känd språkkod.
         //    SRT-filer med ett annat känt språk (t.ex. .en.srt) blir aldrig mål. Flera lika bra: den i samma mapp som filmen,
         //    annars första i bokstavsordning, och en anmärkning. Candidates = alla som kan vara mål, den valda först.
+        //    De med ett annat känt språk blir i stället OrigCandidates: separat text på filmens språk (tvingad text räknas inte).
         // 5. Avsnitt utan film men med minst två SRT, där en har önskat (eller okänt) språk och en annan har ett annat känt språk:
         //    den andra blir referens och den första synkas. Två SRT som båda saknar språkkod paras inte.
         // 6. Film utan undertext: posten finns med, utan mål och utan bock. En SRT utan film och utan referens-SRT hamnar i unused.
@@ -224,6 +228,11 @@ namespace TextSync
             {
                 var it = new SeasonItem { Id = film.Id, RefPath = film.Path, RefIsVideo = true };
                 Pick(film.Subs, want, film, it, own);
+                it.OrigCandidates = film.Subs.Where(s => { string l = LangOf(s); return l != null && l != want && !IsForced(s); })
+                    .OrderBy(s => LangOf(s) == "en" ? 0 : 1).ThenBy(s => IsSynced(s) ? 1 : 0).ThenBy(s => SameDir(s, film.Path) ? 0 : 1)
+                    .ThenBy(s => System.Text.RegularExpressions.Regex.IsMatch(NameNoExt(s), @"[._ -](sdh|cc|hi)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? 1 : 0)   // vanlig text före text för hörselskadade
+                    .ThenBy(s => FileName(s), Ci).ThenBy(s => s, Ci).ToList();
+                it.OrigPath = it.OrigCandidates.FirstOrDefault();
                 if (it.TargetPath == null) it.Note = NoteNoSubtitle;
                 if (film.Id != null && films.Count(f => f.Id != null && f.Id.Same(film.Id)) > 1)
                     it.Note = it.Note == null ? NoteDuplicate : it.Note + " " + NoteDuplicate;
@@ -262,7 +271,7 @@ namespace TextSync
             foreach (var it in items)
             {
                 if (it.RefPath != null) used.Add(it.RefPath);
-                foreach (var c in it.Candidates) used.Add(c);
+                foreach (var c in it.Candidates.Concat(it.OrigCandidates)) used.Add(c);
             }
             unused = all.Where(f => !used.Contains(f) && !own.Contains(f)).ToList();
             return items;
@@ -314,12 +323,14 @@ namespace TextSync
         static bool IsSynced(string f) { return System.Text.RegularExpressions.Regex.IsMatch(FileName(f), @"\.synkad\d*(\.[A-Za-z]{2,3})?\.srt$", System.Text.RegularExpressions.RegexOptions.IgnoreCase); }
 
         // Språkkoden i filnamnet, normaliserad ("swe" → "sv"), eller null. ".synkad" räknas inte som en del av namnet.
-        static string LangOf(string f)
+        internal static string LangOf(string f)
         {
             string n = NameNoExt(f);
             n = System.Text.RegularExpressions.Regex.Replace(n, @"\.synkad\d*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             try { return MainForm.Norm(MainForm.GuessLang(n + ".srt")); } catch { return null; }
         }
+
+        static bool IsForced(string f) { return System.Text.RegularExpressions.Regex.IsMatch(NameNoExt(f), @"[._ -]forced$", System.Text.RegularExpressions.RegexOptions.IgnoreCase); }
 
         static bool InBackupFolder(string f)
         {

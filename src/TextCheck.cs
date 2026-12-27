@@ -942,6 +942,22 @@ namespace TextSync
             return res;
         }
 
+        // Hela kedjan för en separat text på filmens språk: ljudet läses, Whisper lyssnar, texten synkas mot ljudet och kontrolleras ord för ord.
+        // Används av huvudfönstret och Hel säsong. language = språket som Whisper hörde.
+        public static TextCheckResult AlignFilm(string film, int audioIndex, List<Cue> srt, Action<int, string> progress, CancellationToken ct, out SyncResult coarse, out string language)
+        {
+            Action<int, string> prog = (p, s) => { ct.ThrowIfCancellationRequested(); progress(p, s); };
+            var sp = Audio.GetReference(film, new AudioRefOption { Mode = AudioMode.Speech, AudioIndex = audioIndex }, (p, s) => prog(p * 20 / 100, s), ct);
+            string wl;
+            var words = Audio.GetWords(film, audioIndex, (p, s) => prog(20 + p * 35 / 100, s), ct, out wl);
+            language = wl ?? "";
+            var images = Ocr.OtherTimes(film, 0, (p, s) => prog(55 + p * 10 / 100, s), ct);
+            prog(65, "Synkar originaltexten mot ljudet…");
+            return AlignToAudio(srt, words, sp.Cues.Select(c => new Iv(c.Start, c.End)).ToList(), new SyncOptions { Mode = SyncMode.Smart, DetectFramerate = true },
+                (p, s) => prog(65 + p * 5 / 100, s), out coarse,
+                text => ListenAgain(text, words, film, audioIndex, wl, (p, s) => prog(70 + p * 28 / 100, s), ct), images, ct);
+        }
+
         static int LowerBound(double[] a, double v)
         {
             int lo = 0, hi = a.Length;
