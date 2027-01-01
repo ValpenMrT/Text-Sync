@@ -1155,22 +1155,43 @@ namespace TextSync
                 string pa = MainForm.BuildClipArgs(@"C:\Film\Min film.mkv", "TextSync_play_abc.srt", "TextSync_play_abc.mkv", 61500, 13250, 0, 1440);
                 Console.WriteLine("Uppspelning: ffmpeg " + pa);
                 Check("Uppspelning: klippet får start och längd i sekunder med punkt före filmen, texten inbränd och första ljudspåret",
-                    pa.Contains(" -ss 61.500 -t 13.250 -i \"C:\\Film\\Min film.mkv\" ") && pa.Contains("-vf \"scale=1440:-2,subtitles=TextSync_play_abc.srt\"") &&
+                    pa.Contains(" -ss 61.500 -t 13.250 -i \"C:\\Film\\Min film.mkv\" ") && pa.Contains("-vf \"scale=1440:trunc(ow/dar/2)*2,setsar=1,subtitles=TextSync_play_abc.srt\"") &&
                     pa.Contains(" -map 0:v:0 -map 0:a:0? ") && pa.EndsWith(" TextSync_play_abc.mkv"));
                 string pb = MainForm.BuildClipArgs(@"C:\Film\a.mkv", null, "k.mkv", 0, 12000, 2, 960);
                 Check("Uppspelning: valt ljudspår används, och utan rader i fönstret används inget textfilter",
-                    pb.Contains(" -map 0:a:2? ") && pb.Contains("-vf \"scale=960:-2\"") && !pb.Contains("subtitles"));
-                string pp = MainForm.BuildPlayArgs("TextSync_play_abc.mkv", "Text Sync – 00:01:06 (Esc stänger)");
-                Check("Uppspelning: spelaren stänger sig själv när klippet är slut", pp.Contains("-autoexit") && pp.EndsWith(" TextSync_play_abc.mkv") && pp.Contains("-window_title \"Text Sync – 00:01:06 (Esc stänger)\""));
+                    pb.Contains(" -map 0:a:2? ") && pb.Contains("-vf \"scale=960:trunc(ow/dar/2)*2,setsar=1\"") && !pb.Contains("subtitles"));
+                string pp = MainForm.BuildPlayArgs("TextSync_play_abc.mkv", "Text Sync – 00:01:06 (Esc stänger)", 40);
+                Check("Uppspelning: reservspelaren stänger sig själv när klippet är slut och får den sparade volymen", pp.Contains("-autoexit") && pp.Contains(" -volume 40 ") && pp.EndsWith(" TextSync_play_abc.mkv") && pp.Contains("-window_title \"Text Sync – 00:01:06 (Esc stänger)\""));
                 var pc = new List<Cue> { new Cue(1000, 3000, "ett"), new Cue(9000, 11000, "två"), new Cue(20000, 22000, "tre"), new Cue(40000, 41000, "fyra"), new Cue(12000, 13000, " ") };
-                var win = MainForm.PlayCues(pc, 9000 - MainForm.PlayMarginMs, 11000 + MainForm.PlayMarginMs);
+                var win = MainForm.PlayCues(pc, 4000, 16000);
                 Check("Uppspelning: fönstret är 5 s före och efter raden, bara rader med text följer med, och tiderna räknas från klippets början",
-                    MainForm.PlayMarginMs == 5000 && win.Count == 1 && win[0].Text == "två" && win[0].Start == 5000 && win[0].End == 7000 && MainForm.PlayCues(pc, 0, 16000).Count == 2);
+                    win.Count == 1 && win[0].Text == "två" && win[0].Start == 5000 && win[0].End == 7000 && MainForm.PlayCues(pc, 0, 16000).Count == 2);
                 var cut = MainForm.PlayCues(pc, 2000, 10000);
                 Check("Uppspelning: rader som sticker ut ur klippet kapas vid klippets början och slut",
                     cut.Count == 2 && cut[0].Start == 0 && cut[0].End == 1000 && cut[1].Start == 7000 && cut[1].End == 8000);
                 Check("Uppspelning: fönstret blir tre fjärdedelar av skärmens bredd, minst 960 och högst 1920",
                     MainForm.PlayWidth(1920) == 1440 && MainForm.PlayWidth(3840) == 1920 && MainForm.PlayWidth(1366) == 1024 && MainForm.PlayWidth(1024) == 960 && MainForm.PlayWidth(1601) % 2 == 0);
+                Check("Filmfönstret: längden är 5 s från början, och bara längder i listan godtas",
+                    PlayerForm.ParseMargin("") == 5 && PlayerForm.ParseMargin("20") == 20 && PlayerForm.ParseMargin("7") == 5 && PlayerForm.ParseMargin("x") == 5);
+                Check("Filmfönstret: sparad volym läses, även 0, och fel värden ger full volym",
+                    PlayerForm.ParseVolume("0") == 0 && PlayerForm.ParseVolume("35") == 35 && PlayerForm.ParseVolume("101") == 100 && PlayerForm.ParseVolume("") == 100);
+                Check("Filmfönstret: texten följer tiden i klippet, och samtidiga rader visas under varandra",
+                    PlayerForm.TextAt(win, 4999) == "" && PlayerForm.TextAt(win, 5000) == "två" && PlayerForm.TextAt(win, 7000) == "" &&
+                    PlayerForm.TextAt(new List<Cue> { new Cue(0, 900, "a"), new Cue(500, 900, "b") }, 600) == "a\nb");
+                string lb, lt; PlayerForm.Lines(PlayText.Synced, "sv", "en", out lb, out lt); bool linesOk = lb == "sv" && lt == "";
+                PlayerForm.Lines(PlayText.Original, "sv", "en", out lb, out lt); linesOk &= lb == "en" && lt == "";
+                PlayerForm.Lines(PlayText.Both, "sv", "en", out lb, out lt); linesOk &= lb == "sv" && lt == "en";
+                Check("Filmfönstret: svensk text, originaltext eller båda (originalet överst)", linesOk);
+                string la, lo; MainForm.PlayLabels("sv", "eng", out la, out lo); bool labOk = la == "Svenska" && lo == "Engelska";
+                MainForm.PlayLabels("sv", "", out la, out lo); labOk &= la == "Svenska" && lo == "Originaltext";
+                MainForm.PlayLabels("en", "eng", out la, out lo); labOk &= la == "Synkad text" && lo == "Originaltext";
+                Check("Filmfönstret: knapparna heter som språken, annars Synkad text och Originaltext", labOk);
+                Check("Filmfönstret: taldetekteringens (tal) och bildtext utan läsbar text visas inte som originaltext",
+                    MainForm.PlayableOriginal(new List<Cue> { new Cue(0, 1, "(tal)"), new Cue(1, 2, "Hi"), new Cue(2, 3, Ocr.Placeholder) }, true).Count == 1 &&
+                    MainForm.PlayableOriginal(new List<Cue> { new Cue(1, 2, "Hi") }, false).Count == 0 && MainForm.PlayableOriginal(null, true).Count == 0);
+                var ital = new List<Tuple<int, int>>();
+                Check("Filmfönstret: kursiv visas som kursiv, och taggarna syns inte",
+                    SubtitleView.Italics("Hej <i>du</i> <b>där</b> 3 < 4", ital) == "Hej du där 3 < 4" && ital.Count == 1 && ital[0].Item1 == 4 && ital[0].Item2 == 2);
                 var vids = new[] { @"C:\F\Serie.S04E01.1080p.mkv", @"C:\F\Serie.S04E02.1080p.mkv", @"C:\F\Annan film.mp4" };
                 Check("Uppspelning: filmen med samma avsnittsnummer som texten väljs",
                     MainForm.PickMovie(vids, @"C:\F\Serie.S04E02.en.srt", @"C:\F\serie 4x02 sv.srt") == vids[1]);

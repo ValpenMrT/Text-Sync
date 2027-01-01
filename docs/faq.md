@@ -65,7 +65,7 @@ Röda rader har ingen engelsk text samtidigt. Det är ofta helt rätt, till exem
 Listan visar alla rader i både den svenska och den engelska texten. En grå rad är en engelsk rad som inte står bredvid någon svensk rad, till exempel när en svensk rad täcker två engelska. Grå rader sparas aldrig. Dubbelklicka på en grå rad om du vill lägga till en svensk rad på samma tid.
 
 **Kan jag dölja de grå raderna, eller bara se de röda?**
-Ja, välj i **Visa** ovanför listan: **Alla rader**, **Dölj grå rader**, **Bara röda rader**, **Bara förslag** eller **Bara grå rader**. Du kan också klicka på en färgad ruta i resultatet, till exempel **2 röda rader**, **155 förslag** eller **215 bara i referensen**. Då visar listan bara de raderna, och ett klick till på samma ruta visar alla rader igen. Bredvid Visa står hur många rader som visas, eller varför listan är tom. Valet sparas till nästa gång. Det påverkar bara listan, inte filen du sparar. Trycker du **F3** när de röda raderna är dolda, byter listan till **Alla rader**.
+Ja, välj i **Visa** ovanför listan: **Alla rader**, **Dölj grå rader**, **Bara röda rader**, **Bara förslag**, **Bara grå rader** eller **Bara rader att kontrollera** (märkta ⚠). Du kan också klicka på en färgad ruta i resultatet, till exempel **2 röda rader**, **⚠ 14 rader att kontrollera**, **155 förslag** eller **215 bara i referensen**. Då visar listan bara de raderna, och ett klick till på samma ruta visar alla rader igen. Det gör också knappen **Visa alla rader**, som syns bredvid Visa så länge några rader är dolda. Bredvid Visa står hur många rader som visas, eller varför listan är tom. Valet sparas till nästa gång. Det påverkar bara listan, inte filen du sparar. Trycker du **F3** när de röda raderna är dolda, byter listan till **Alla rader**.
 
 **Kan programmet dela eller slå ihop svenska rader så att de blir som de engelska?**
 Ja. Kryssa i **Föreslå radindelning som referensen** ovanför listan. Rutan är avstängd från början, och valet sparas till nästa gång. Programmet föreslår då ändringar, men ändrar ingenting förrän du godkänner. Förslagsraderna har blå text, och i kolumnen **#** står **Dela?** eller **Ihop?**:
@@ -118,10 +118,18 @@ Ja. Storlek, plats och om fönstret var maximerat sparas när du stänger progra
 När fönstret är lågt, till exempel på en bärbar dator, göms tidslinjen under listan så att listan får plats. Gör fönstret högre så kommer den tillbaka. Är fönstret ännu lägre får du en rullist till höger, och raden med **Spara SRT…** ligger alltid kvar längst ner.
 
 **Kan jag söka i texten?**
-Ja. Skriv i rutan **Sök** ovanför listan, eller tryck **Ctrl+F**. Programmet letar i både den synkade texten och referensen och markerar första träffen. **Enter** hoppar till nästa träff och **Skift+Enter** till föregående. Det går också att klicka **Föregående** och **Nästa**. **Esc** tömmer rutan. Sökningen gäller raderna som listan visar, så välj Alla rader i Visa om du saknar en träff.
+Ja. Skriv i rutan **Sök** ovanför listan, eller tryck **Ctrl+F**. Programmet letar i både den synkade texten och referensen och markerar första träffen. **Enter** hoppar till nästa träff och **Skift+Enter** till föregående. Det går också att klicka **Föregående** och **Nästa**. **Esc** tömmer rutan. Sökningen gäller raderna som listan visar, så klicka **Visa alla rader** om du saknar en träff.
 
 **Kan jag se och höra om texten stämmer med filmen?**
-Ja. Klicka på **▶** längst till vänster på en rad i listan (eller markera raden och tryck **P**). Efter några sekunders förberedelse spelas filmen i ett eget fönster (tre fjärdedelar av skärmens bredd) från 5 sekunder före raden till 5 sekunder efter, med den synkade texten ovanpå. Du ser texten som den är just nu, även det du inte har sparat. **Esc** stänger fönstret.
+Ja. Klicka på **▶** längst till vänster på en rad i listan (eller markera raden och tryck **P**). Efter några sekunders förberedelse spelas stället i ett eget fönster med texten ovanpå. Du ser texten som den är just nu, även det du inte har sparat. Under bilden finns:
+- **Från början**, **◀◀ 5 s**, **Paus** och **5 s ▶▶**. Du kan också klicka eller dra i reglaget. Det gröna strecket visar var raden ligger. Fönstret står kvar när klippet är slut, så att du kan hoppa tillbaka.
+- **Text:** din text, originaltexten (till exempel engelska) eller båda. Då står originaltexten överst, i gult. Originaltexten är den som står under Referens i listan. Gjordes synken mot ljudet utan Whisper finns ingen originaltext, och då är knapparna grå.
+- **Längd:** 3 till 60 sekunder före och efter raden. Längre klipp tar längre tid att förbereda.
+- **Ljud:** volymen. Längden och volymen sparas till nästa gång.
+
+Tangenter: mellanslag = paus, vänsterpil och högerpil = hoppa 5 sekunder, Home = från början, T = växla text, pil upp och ner = volym, **Esc** = stäng.
+- Du behöver inga extra codecs. Programmet gör ett litet klipp i ett format som Windows kan spela, vilket format filmen än har. I Windows N, som saknar mediespelaren, eller om den inte fungerar, används en enklare spelare utan knappar.
+- Öppnar du **Ändra rad** medan filmen spelas pausas den.
 - Första gången frågar programmet om det får hämta gratisverktyget ffmpeg (cirka 110 MB), om det inte redan finns.
 - Är referensen en SRT-fil letar programmet efter filmen i samma mapp. Hittar det ingen får du välja filmen.
 - Blockerar Smart App Control verktyget går uppspelningen inte att använda på den datorn.

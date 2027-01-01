@@ -178,10 +178,9 @@ Mätt mot Blacklist S04E01 (`test/SubDiag.cs`, se beslutsloggen). Kvar:
 - **Namn med små bokstäver** ("John:") och `#` som musiktecken tas inte bort.
 
 ## Kvar från product-check 2026-11-10 (uppspelning, kan vänta)
-- **Uppspelningen är inte provad med riktiga verktyg.** Se beslutsloggen 2026-11-10 för vad ägaren ska prova.
-- **Kraschar Text Sync** medan ett klipp spelas blir ffplay-fönstret kvar överst tills klippet är slut (högst cirka 20 s) eller man trycker Esc.
+- **Filmfönstret är inte provat** i Windows N och i högkontrast (2.4.43).
 - **Filer utan bild** (t.ex. `.mka`) går inte att spela upp. Felmeddelandet säger att filmen kan sakna bild.
-- **Smart App Control** kan blockera ffmpeg och ffplay hos vännerna. Då visas en förklaring, och uppspelningen går inte att använda där.
+- **Smart App Control** kan blockera ffmpeg hos vännerna. Då visas en förklaring, och uppspelningen går inte att använda där.
 - **Tangenten P** står i hjälpen och i högerklicksmenyn, men inte bredvid knappen.
 
 ## Kvar från product-check 2026-11-10 (besked och varning för fel avsnitt, kan vänta)

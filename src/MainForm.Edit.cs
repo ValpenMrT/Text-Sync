@@ -12,7 +12,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
 namespace TextSync
 {
@@ -328,7 +327,7 @@ namespace TextSync
             if (hits.Count == 0)
             {
                 searchInfo.ForeColor = ErrColor;
-                searchInfo.Text = viewCombo.SelectedIndex == ViewAll ? "Inga träffar." : "Inga träffar bland raderna som visas. Välj Alla rader i Visa.";
+                searchInfo.Text = viewCombo.SelectedIndex == ViewAll ? "Inga träffar." : "Inga träffar bland raderna som visas. Klicka Visa alla rader.";
                 return;
             }
             int cur = list.SelectedIndices.Count > 0 ? list.SelectedIndices[0] : -1;

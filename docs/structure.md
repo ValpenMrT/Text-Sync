@@ -17,7 +17,8 @@ src/
   MainForm.Sync.cs   Synken (DoSync), resultatrutan och förhandsvisningen i listan
   MainForm.Caps.cs   Länken "Rätta stora bokstäver" i ruta 2 och i menyn, och Spara texten utan synk
   MainForm.Save.cs   Spara SRT med säkerhetskopia, lägga in i MKV
-  MainForm.Play.cs   Spela upp filmen runt en rad med ffplay (▶ i listan), med de synkade raderna ovanpå
+  MainForm.Play.cs   Spela upp filmen runt en rad (▶ i listan): hittar filmen, klipper ut stället med ffmpeg och väljer texterna
+  Player.cs        Filmfönstret (WPF MediaElement i ett vanligt fönster): hoppa, paus, byta text, längd och volym. ffplay är reserv när Windows mediespelare saknas
   SeasonDialog.cs  Fönstret Hel säsong: listan med avsnitt, kön (Synka alla, Avbryt), Byt undertext, Originaltext, Återställ
   SeasonSync.cs    Synkar ett avsnitt i kön utan gränssnitt: väljer referens (textspår, separat originaltext eller ljud), synkar, bedömer och sparar via SeasonUndo
   Season.cs        Parar ihop filmer och undertexter efter avsnittsnummer (SeasonPlan) och återställer en säsongssynk (SeasonUndo, %LOCALAPPDATA%\TextSync\undo)

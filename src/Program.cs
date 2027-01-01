@@ -8,14 +8,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyProduct("Text Sync")]
 [assembly: System.Reflection.AssemblyDescription("Synka undertexter mot en referensundertext")]
 [assembly: System.Reflection.AssemblyCopyright("MIT-licens")]
-[assembly: System.Reflection.AssemblyVersion("2.4.42.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.4.42.0")]
+[assembly: System.Reflection.AssemblyVersion("2.4.43.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.4.43.0")]
 
 namespace TextSync
 {
     static class Program
     {
-        public const string Version = "2.4.42";
+        public const string Version = "2.4.43";
 
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
@@ -44,7 +44,7 @@ namespace TextSync
             {
                 var old = DateTime.Now.AddHours(-6);
                 var files = new List<string>();
-                foreach (var pat in new[] { "TextSync_*.wav", "TextSync_w_*.srt", "TextSync_*.srt", "TextSync_play_*.mkv" })
+                foreach (var pat in new[] { "TextSync_*.wav", "TextSync_w_*.srt", "TextSync_*.srt", "TextSync_play_*.mkv", "TextSync_play_*.mp4" })
                     files.AddRange(System.IO.Directory.GetFiles(System.IO.Path.GetTempPath(), pat));
                 string dl = System.IO.Path.Combine(Tools.Root, "downloads");
                 if (System.IO.Directory.Exists(dl)) files.AddRange(System.IO.Directory.GetFiles(dl, "*.part"));

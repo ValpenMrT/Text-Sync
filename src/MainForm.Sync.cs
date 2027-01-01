@@ -12,7 +12,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
 namespace TextSync
 {
@@ -58,7 +57,7 @@ namespace TextSync
                 List<Cue> refc = refSrtCues;
                 bool truncated = false;
                 string audioInfo = null;
-                transcript = null; origSynced = null; origUsed = null; saveTextBtn.Visible = false;
+                transcript = null; transcriptLang = ""; origSynced = null; origUsed = null; saveTextBtn.Visible = false;
                 bool hasText = true; string pgsNote = null;   // bildtext där bara tiderna gick att läsa har ingen text att jämföra med
                 transcriptTag = "whisper";
                 // Whisper behöver veta vilket grafikkort som gäller: vänta på sökningen om den inte är klar (oftast är den det)
@@ -356,6 +355,10 @@ namespace TextSync
             chipRed.Visible = red > 0;
             chipRed.Text = red == 1 ? "1 röd rad" : red + " röda rader";
             tips.SetToolTip(chipRed, redWhy + " F3 hoppar till nästa." + ChipTip);
+            int weakRows = cueWeak != null ? cueWeak.Count(x => x) : 0;
+            chipWeak.Visible = weakRows > 0;
+            chipWeak.Text = "⚠ " + (weakRows == 1 ? "1 rad" : weakRows + " rader") + " att kontrollera";
+            tips.SetToolTip(chipWeak, "Rader märkta ⚠ ligger på ställen där få rader " + (refIsText ? "börjar samtidigt som referensen." : "ligger på tal i ljudet.") + ChipTip);
             chipProp.Visible = proposals.Count > 0;
             chipProp.Text = proposals.Count + " förslag";
             chipGrey.Visible = refOnlyTotal > 0;
@@ -557,6 +560,7 @@ namespace TextSync
                     if (view == ViewFixed && c.Raw == null) continue;
                     bool alt = !double.IsNaN(c.MeaningAlt);
                     if (view == ViewMoved && !alt) continue;
+                    if (view == ViewWeak && !cueWeak[i]) continue;
                     // förslagsrader märks med text också, inte bara med färg
                     string mark = (cueWeak[i] ? "⚠ " : "") + (alt ? "⇄ " : "") + (c.Raw != null ? "✎ " : "") + (cueProp[i] < 0 ? "" : proposals[cueProp[i]].IsMove ? "Flytta?  " : proposals[cueProp[i]].IsMerge ? "Ihop?  " : "Dela?  ");
                     var it = new ListViewItem(new[] { HC ? "▶" : "Spela rad " + (i + 1), mark + (i + 1),
@@ -610,13 +614,14 @@ namespace TextSync
             if (view == ViewAll) viewInfo.Text = "";
             else if (items.Count > 0) viewInfo.Text = "Visar " + (items.Count - previewRows) + " av " + total + " rader.";
             // tom lista: säg varför, så att det inte ser ut som att synken misslyckades
-            else if (view == ViewOnlyRed) viewInfo.Text = "Inga röda rader. Välj Alla rader i Visa för att se listan.";
-            else if (view == ViewProposals && !proposeCheck.Checked && !autoAccept) viewInfo.Text = "Förslag är avstängda. Kryssa i rutan bredvid, eller välj Alla rader.";
-            else if (view == ViewOnlyGrey) viewInfo.Text = "Inga rader finns bara i referensen. Välj Alla rader i Visa för att se listan.";
-            else if (view == ViewFixed) viewInfo.Text = "Inga rader rättades vid inläsningen. Välj Alla rader i Visa för att se listan.";
-            else if (view == ViewMoved) viewInfo.Text = (meaningCheck.Checked ? "Betydelsejämförelsen flyttade inga rader." : "Betydelsejämförelsen är avstängd i Inställningar.") + " Välj Alla rader i Visa för att se listan.";
-            else if (view == ViewProposals) viewInfo.Text = "Inga förslag" + (refIsText && refHasText ? "" : " (görs bara mot text, inte mot ljud eller bara tider)") + ". Välj Alla rader i Visa.";
-            else viewInfo.Text = "Inga rader att visa. Välj Alla rader i Visa.";
+            else if (view == ViewOnlyRed) viewInfo.Text = "Inga röda rader. Klicka Visa alla rader.";
+            else if (view == ViewProposals && !proposeCheck.Checked && !autoAccept) viewInfo.Text = "Förslag är avstängda. Kryssa i rutan bredvid, eller klicka Visa alla rader.";
+            else if (view == ViewWeak) viewInfo.Text = "Inga rader är märkta ⚠. Klicka Visa alla rader.";
+            else if (view == ViewOnlyGrey) viewInfo.Text = "Inga rader finns bara i referensen. Klicka Visa alla rader.";
+            else if (view == ViewFixed) viewInfo.Text = "Inga rader rättades vid inläsningen. Klicka Visa alla rader.";
+            else if (view == ViewMoved) viewInfo.Text = (meaningCheck.Checked ? "Betydelsejämförelsen flyttade inga rader." : "Betydelsejämförelsen är avstängd i Inställningar.") + " Klicka Visa alla rader.";
+            else if (view == ViewProposals) viewInfo.Text = "Inga förslag" + (refIsText && refHasText ? "" : " (görs bara mot text, inte mot ljud eller bara tider)") + ". Klicka Visa alla rader.";
+            else viewInfo.Text = "Inga rader att visa. Klicka Visa alla rader.";
             list.BeginUpdate();
             list.Items.Clear();
             list.Items.AddRange(items.ToArray());
@@ -632,6 +637,7 @@ namespace TextSync
             else if (selRow >= 0 && selRef != null) { timeline.Highlight = null; timeline.Center = (selRef.Start + selRef.End) / 2; }
             else if (synced.Count > 0) { timeline.Highlight = null; timeline.Center = synced[0].Start + 20000; }
             timeline.Invalidate();
+            UpdatePlayerText();   // ett öppet filmfönster visar ändringen direkt
             if (lost > 0) SetStatus(lost + " repliker hamnar före filmens början och tas bort när du sparar.", false);
             ShowResult();
             UpdateButtons();

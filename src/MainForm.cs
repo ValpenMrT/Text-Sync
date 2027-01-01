@@ -44,9 +44,9 @@ namespace TextSync
         int[] rowCue;                  // listrad -> index i synced, -1 = grå referensrad utan egen synkad rad
         int[] cueRow;                  // index i synced -> listrad
         Cue[] rowRef;                  // listrad -> referensraden som visas (eller null)
-        // vilka rader listan visar: 0 = alla, 1 = dölj grå rader, 2 = bara röda rader (sparas mellan körningar)
-        const int ViewAll = 0, ViewNoGray = 1, ViewOnlyRed = 2, ViewProposals = 3, ViewFixed = 4, ViewMoved = 5, ViewOnlyGrey = 6;
-        ComboBox viewCombo; Label viewInfo; LinkLabel acceptAllLink, meaningLink; CheckBox proposeCheck;
+        // vilka rader listan visar: 0 = alla, 1 = dölj grå rader, 2 = bara röda rader och så vidare (sparas mellan körningar, så ett nytt val läggs sist)
+        const int ViewAll = 0, ViewNoGray = 1, ViewOnlyRed = 2, ViewProposals = 3, ViewFixed = 4, ViewMoved = 5, ViewOnlyGrey = 6, ViewWeak = 7;
+        ComboBox viewCombo; Button showAllBtn; Label viewInfo; LinkLabel acceptAllLink, meaningLink; CheckBox proposeCheck;
         int refOnlyTotal;              // antal grå referensrader, även de som är dolda
         // förslag på att slå ihop eller dela rader så att de följer referensens radindelning (blå rader)
         List<AlignProposal> proposals = new List<AlignProposal>();
@@ -64,7 +64,7 @@ namespace TextSync
         QualityResult quality; List<int> weakStops = new List<int>(); bool[] cueWeak;
         Label verdictLabel; LinkLabel prevWeakLink, nextWeakLink; TableLayoutPanel resBox;
         // resultatrutan: beskedet på en rad, siffrorna på nästa (chip*), varningar (notesLabel) och resten under Detaljer
-        Label summaryLabel, notesLabel, chipPct, chipRed, chipProp, chipGrey, chipFixed, chipSeg, chipHi, chipMeaning;
+        Label summaryLabel, notesLabel, chipPct, chipRed, chipWeak, chipProp, chipGrey, chipFixed, chipSeg, chipHi, chipMeaning;
         FlowLayoutPanel chips; TableLayoutPanel detailsPanel; Panel detailsSep; Button detailsBtn;
         Label[] detailHead, detailBody;
         static readonly int[] DetailPct = { 36, 40, 24 };   // kolumnernas bredd under Detaljer
@@ -472,7 +472,7 @@ namespace TextSync
             for (int i = 0; i < 3; i++) vrow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             vrow.Controls.Add(verdictLabel, 0, 0); vrow.Controls.Add(summaryLabel, 1, 0); vrow.Controls.Add(prevWeakLink, 2, 0); vrow.Controls.Add(nextWeakLink, 3, 0); vrow.Controls.Add(detailsBtn, 4, 0);
 
-            chipPct = MakeChip(null, 80); chipRed = MakeChip(() => RedRow, 15); chipProp = MakeChip(() => PropRow, 15); chipGrey = MakeChip(() => RefOnlyRow, 15);
+            chipPct = MakeChip(null, 80); chipRed = MakeChip(() => RedRow, 15); chipWeak = MakeChip(null, 0); chipProp = MakeChip(() => PropRow, 15); chipGrey = MakeChip(() => RefOnlyRow, 15);
             chipFixed = MakeChip(null, 0); chipSeg = MakeChip(null, 0); chipHi = MakeChip(null, 0); chipMeaning = MakeChip(null, 0);
             // stapeln framför procenttalet: röd under gränsen (95 %), annars grön
             chipPct.Paint += (s, e) =>
@@ -485,9 +485,9 @@ namespace TextSync
             tips.SetToolTip(chipGrey, "Grå rader finns bara i referensen och sparas inte." + ChipTip);
             tips.SetToolTip(chipFixed, "Rader märkta ✎ rättades vid inläsningen. Håll muspekaren över raden för att se vad som stod i filen." + ChipTip);
             // ett klick på rutan visar bara de raderna i listan, som valet i Visa. Ett klick till visar alla rader igen.
-            ChipShows(chipRed, ViewOnlyRed); ChipShows(chipProp, ViewProposals); ChipShows(chipGrey, ViewOnlyGrey); ChipShows(chipFixed, ViewFixed);
+            ChipShows(chipRed, ViewOnlyRed); ChipShows(chipWeak, ViewWeak); ChipShows(chipProp, ViewProposals); ChipShows(chipGrey, ViewOnlyGrey); ChipShows(chipFixed, ViewFixed);
             chips = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, WrapContents = true, Margin = new Padding(10, 6, 10, 6) };
-            chips.Controls.AddRange(new Control[] { chipPct, chipRed, chipProp, chipGrey, chipFixed, chipSeg, chipHi, chipMeaning });
+            chips.Controls.AddRange(new Control[] { chipPct, chipRed, chipWeak, chipProp, chipGrey, chipFixed, chipSeg, chipHi, chipMeaning });
             FitFlowHeight(chips);
             notesLabel = new Label { Anchor = AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false, ForeColor = Theme.Warn, Margin = new Padding(10, 0, 10, 6), Visible = false };
             FitLabelHeight(notesLabel);
@@ -696,15 +696,23 @@ namespace TextSync
                 "Bara förslag (blå rader att slå ihop eller dela)",
                 "Bara rättade rader (märkta ✎, ändrade vid inläsningen)",
                 "Bara rader som betydelsejämförelsen flyttar (märkta ⇄)",
-                "Bara grå rader (finns bara i referensen)" });
+                "Bara grå rader (finns bara i referensen)",
+                "Bara rader att kontrollera (märkta ⚠)" });
             int view; if (!int.TryParse(Tools.GetSetting("view", "0"), out view) || view < 0 || view >= viewCombo.Items.Count) view = ViewAll;
             viewCombo.SelectedIndex = view;
             viewCombo.SelectedIndexChanged += (s, e) =>
             {
                 Tools.SetSetting("view", viewCombo.SelectedIndex.ToString());
+                showAllBtn.Visible = viewCombo.SelectedIndex != ViewAll;
                 if (result != null) RefreshPreview();
             };
             vbar.Controls.Add(viewCombo);
+            // ett klick tillbaka till hela listan, oavsett om urvalet gjordes i Visa eller med en ruta i resultatet
+            showAllBtn = MakeButton("Visa alla rader", false); showAllBtn.Width = 120; showAllBtn.Height = 27; showAllBtn.Margin = new Padding(0, 2, 12, 0);
+            showAllBtn.Visible = view != ViewAll;
+            showAllBtn.Click += (s, e) => { if (busy) return; viewCombo.SelectedIndex = ViewAll; list.Focus(); };
+            tips.SetToolTip(showAllBtn, "Listan visar bara en del av raderna. Klicka för att se alla igen.");
+            vbar.Controls.Add(showAllBtn);
             // förslag om att dela/slå ihop rader är avstängda från början (ägarens val) och sparas mellan körningar
             proposeCheck = new CheckBox { Text = "Föreslå radindelning som referensen", AutoSize = true, Margin = new Padding(0, 6, 12, 0), Checked = Tools.GetSetting("propose", "0") == "1" };
             proposeCheck.CheckedChanged += (s, e) =>
@@ -997,6 +1005,7 @@ namespace TextSync
             SuspendLayout();
             Theme.Apply(this, map);
             Theme.ApplyMenu(list.ContextMenuStrip);
+            if (player != null) { Theme.Apply(player, map); player.StyleText(); player.Invalidate(true); }
             ResumeLayout(true);
             if (result != null) RefreshPreview();   // radfärgerna i listan
             Invalidate(true);
@@ -1583,7 +1592,7 @@ namespace TextSync
                 "2. Välj undertexten som inte går i takt (" + Srt.FormatList + "). Det som sparas är alltid en SRT.\n" +
                 "3. Klicka Synka. Medan programmet arbetar är samma knapp Avbryt. Beskedet ovanför listan säger om synken blev bra, och Detaljer bredvid visar förskjutningen, vad färgerna i listan betyder och hur du ändrar rader. Står det \"Kontrollera\" hoppar du mellan ställena med länkarna bredvid (märkta ⚠ i listan).\n" +
                 "4. Spara SRT: sparas som Filmnamn.sv.srt bredvid filmen, så hittar spelaren den. Text Sync skriver aldrig över en fil: finns den redan föreslås Filmnamn.synkad.sv.srt.\n\n" +
-                "Klicka på ▶ på en rad (eller tryck P) för att spela filmen 5 sekunder före och efter raden, med texten ovanpå. Esc stänger filmfönstret.\n\n" +
+                "Klicka på ▶ på en rad (eller tryck P) för att spela stället i filmen med texten ovanpå. Under bilden hoppar du bakåt och framåt, byter mellan din text och originaltexten (tangenten T), väljer hur långt klippet är och ställer in ljudet. Längden och ljudet sparas till nästa gång. Esc stänger filmfönstret.\n\n" +
                 "Har filmen ingen engelsk text men du har en engelsk SRT som inte går i takt: klicka \"Lägg till undertext på filmens originalspråk\" " +
                 "(eller dra in filmen och båda SRT-filerna). Den engelska synkas då mot filmens ljud och kontrolleras med Whisper, och sedan synkas den svenska mot den. Det är oftast säkrare än att synka mot bara ljudet.\n\n" +
                 "Inställningar (knappen längst upp till höger): \"Ta bort text för hörselskadade\" tar bort [MUSIK], (skrattar) och talarnamn som JOHN: ur texten. Resultatet säger hur många rader som togs bort. " +
@@ -1603,7 +1612,7 @@ namespace TextSync
                 "Med \"Godkänn förslag om radindelning automatiskt\" i Inställningar görs ändringarna direkt efter synken, också i Hel säsong (Ctrl+Z ångrar). " +
                 "Vill du dela en rad själv: högerklicka på den och välj Dela rad… (Ctrl+D), och klicka i texten där den ska delas. " +
                 "Ligger några rader fel: markera dem, högerklicka och välj Synka om markerade rader (Ctrl+R). De flyttas så att de passar referensen och delas som den. " +
-                "Visa ovanför listan döljer grå rader eller visar bara röda eller blå. Ett klick på en färgad ruta i resultatet (t.ex. \"2 röda rader\") gör samma sak. Sök (Ctrl+F) letar i texten, Enter hoppar till nästa träff.\n\n" +
+                "Visa ovanför listan döljer grå rader eller visar bara röda eller blå. Ett klick på en färgad ruta i resultatet (t.ex. \"2 röda rader\" eller \"⚠ 14 rader att kontrollera\") gör samma sak. Knappen Visa alla rader visar hela listan igen. Sök (Ctrl+F) letar i texten, Enter hoppar till nästa träff.\n\n" +
                 "Verktygen för synk mot ljudet (0,6–1,4 GB) och för betydelsejämförelsen (0,5 GB) ligger i mappen tools i " + Log.Dir + ". Mappen kan tas bort när Text Sync är stängt, och verktygen hämtas igen vid behov.\n\n" +
                 "Nyheter (bredvid Hjälp) visar vad som är nytt i varje version.\n\n" +
                 "Text Sync " + Program.Version + " · MIT-licens\n" +

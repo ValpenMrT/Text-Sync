@@ -2,6 +2,21 @@
 
 Nyast först.
 
+## 2027-01-01 – 2.4.43: Eget filmfönster, och ett klick tillbaka till alla rader
+- **Område:** listan, uppspelningen
+- **Önskemål (ägaren):** en lättåtkomlig knapp tillbaka till alla rader, kunna visa bara raderna märkta med en triangel, välja hur långt klippet är, hoppa bakåt i det, en volym som sparas och ett lätt sätt att se den engelska texten.
+- **Beslut:**
+  - **Knappen Visa alla rader** syns bredvid Visa så länge listan visar ett urval.
+  - **Triangeln tolkades som ⚠** (svaga ställen), eftersom ▶ finns på varje rad. Ny ruta i resultatet och nytt val i Visa (`ViewWeak`).
+  - **Eget filmfönster (`PlayerForm`) i stället för ffplay.** ffplay har inga knappar och kan inte tala om vilken volym man valde. Windows egen mediespelare (WPF MediaElement) följer med .NET Framework, så inget nytt behöver hämtas.
+  - **Filmen spelas aldrig direkt.** ffmpeg gör ett klipp i H.264 och AAC i MP4, som Windows kan utan extra codecs. Mätt: bara Microsofts avkodare laddas (`msmpeg2vdec.dll`, `mfmp4srcsnk.dll`), trots att ägaren har egna codecs installerade.
+  - **Texten ritas av programmet** och bränns inte in. Därför går bytet mellan svenska, engelska och båda direkt, och ändringar i listan syns i ett öppet fönster.
+  - **Fönstret stängs inte när klippet är slut**, annars går det inte att hoppa tillbaka.
+  - **ffplay är reserv** i Windows N, där mediespelaren saknas. Där används den sparade längden och volymen, men de kan inte ändras i fönstret. Misslyckas Windows spelare av en annan orsak används reserven för det klippet, och efter två fel tills programmet stängs.
+- **Granskat** av en oberoende granskare: inget blockerande. Rättat: filmen pausas när en dialog öppnas (den gick inte att tysta), ett enstaka fel stänger inte av filmfönstret, tangenterna styr filmen också efter byte av rad, mellanslag på en fokuserad knapp, piltangenter på volymen, strecket nära filmens slut, fel språknamn efter en tidigare Whisper-synk och dvd-filmer med avlånga bildpunkter.
+- **Provat i fönstret** med Blacklist S01E05 (4K) i mörkt läge vid 200 % skalning: urvalen och knappen, hopp, slut och spela igen, svenska, engelska och båda, ny längd, volymen i ett nytt fönster, att klippet tas bort, och reserven ffplay. Ej provat: riktiga musklick och tangenter, Windows N, högkontrast.
+- **Test:** 363 av 363 kontroller (7 nya).
+
 ## 2026-12-28 – 2.4.42: Separat text på filmens språk i Hel säsong
 - **Område:** Hel säsong
 - **Önskemål (ägaren):** stöd för separat engelsk text i Hel säsong också. Ersätter 2.4.41:s tips att gå via huvudfönstret.
