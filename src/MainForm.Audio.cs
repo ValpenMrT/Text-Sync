@@ -234,7 +234,7 @@ namespace TextSync
                 try
                 {
                     int stripped;
-                    string backup = SaveWithBackup(d.FileName, origUsed.Path, plainCheck.Checked ? Markup.StripAll(origSynced, out stripped) : origSynced);
+                    string backup = SaveWithBackup(d.FileName, origUsed.Path, Srt.WithMark(plainCheck.Checked ? Markup.StripAll(origSynced, out stripped) : origSynced));
                     lastOutput = d.FileName;
                     SetStatus("✔ Originaltext sparad: " + Path.GetFileName(d.FileName) + "." + (backup != null ? "  Originalet finns kvar i mappen \"" + BackupFolder + "\"." : ""), true);
                     openLink.Visible = true;

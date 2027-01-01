@@ -143,7 +143,7 @@ namespace TextSync
                 string path = d.FileName;
                 try
                 {
-                    string backup = SaveWithBackup(path, tgtLoadedPath, synced);
+                    string backup = SaveWithBackup(path, tgtLoadedPath, fromAudio ? synced : Srt.WithMark(synced));
                     string backupNote = backup != null ? "  Originalet finns kvar i mappen \"" + BackupFolder + "\"." : "";
                     if (backup != null) Log.Info("Säkerhetskopia av original: " + backup);
                     unsaved = false;
@@ -289,7 +289,7 @@ namespace TextSync
             bool cancelled = false;
             try
             {
-                Srt.Save(muxTmp, synced);
+                Srt.Save(muxTmp, TargetFromAudio ? synced : Srt.WithMark(synced));
                 string argStr = args.ToString();
                 Log.Info("mkvmerge " + argStr);
                 code = await Task.Run(() =>

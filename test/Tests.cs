@@ -2245,6 +2245,36 @@ namespace TextSync
                     Check("Claude: hjälpen är avstängd om man inte själv har valt den", !d.ClaudeCaps && !d.ClaudeOcr);
             }
 
+            // ---- Ovanlig hastighet: en tv-sändning som spelades upp 1,9 % fortare (Blacklist S01E17, 2027-01-01)
+            {
+                rnd = new Random(17);
+                var sref = MakeRef(43); var soth = MakeOther(sref);
+                foreach (double k in new[] { 1.019, 1 / 1.019, 0.9958 })
+                {
+                    Eval("H hastighet " + k.ToString("0.0000"), sref, Distort(soth, t => t / k - 1500), SyncMode.Smart);
+                    Eval("H hastighet " + k.ToString("0.0000") + " + klipp", sref, Distort(soth, t => (t + (t > 900000 ? 1800 : 0) + (t > 1700000 ? 1500 : 0)) / k - 1500), SyncMode.Smart);
+                }
+                var fast = SyncEngine.Sync(sref, Distort(soth, t => t / 1.019), new SyncOptions(), null);
+                Check("Hastighet: 1,9 % känns igen och står i resultatet", fast.FpsText.Contains("1,9 %") && fast.FpsText.Contains("fortare") && fast.Method.Contains("hastighet"));
+                Check("Hastighet: letas inte efter när bildfrekvensfel är avstängt", !SyncEngine.Sync(sref, Distort(soth, t => t / 1.019), new SyncOptions { DetectFramerate = false }, null).Method.Contains("hastighet"));
+                Check("Hastighet: samma hastighet, bara klipp, ger ingen omräkning", SyncEngine.Sync(sref, Distort(soth, t => t + 2000 + (t > 900000 ? 9000 : 0) + (t > 1700000 ? 7000 : 0)), new SyncOptions(), null).FpsText == "");
+                Check("Hastighet: en känd bildfrekvens heter fortfarande bildfrekvens", SyncEngine.Sync(sref, Distort(soth, t => t * 23.976 / 25), new SyncOptions(), null).FpsText.Contains("fps"));
+            }
+
+            // ---- Raden sist i filen: "Synkad med Text Sync <version>"
+            {
+                var mk = new List<Cue> { new Cue(1000, 2000, "Hej"), new Cue(3000, 4000, "Hej då") };
+                var marked = Srt.WithMark(Srt.WithMark(mk));
+                Check("Versionsraden: sist, en gång, en tiondels sekund, och listan ändras inte", marked.Count == 3 && mk.Count == 2 && marked[2].Text == "Synkad med Text Sync " + Program.Version && marked[2].Start == 4500 && marked[2].End == 4600);
+                string ms = Srt.ToSrt(marked);
+                Check("Versionsraden: står i SRT-filen och tas bort vid inläsningen", ms.Contains("00:00:04,500 --> 00:00:04,600\r\nSynkad med Text Sync " + Program.Version) && Srt.Parse(ms).Count == 2 && Srt.Parse(ms, true).Count == 2);
+                Check("Versionsraden: en vanlig replik som liknar den tas inte bort", !Srt.IsMark(new Cue(0, 1, "Synkad med Text Sync är bra")) && !Srt.IsMark(new Cue(0, 1, "Synkad med Text Sync 2.4.46 i dag")));
+                Check("Versionsraden: en tom text får ingen", Srt.WithMark(new List<Cue>()).Count == 0);
+                string mm = Path.Combine(Path.GetTempPath(), "TextSync_marke_" + Guid.NewGuid().ToString("N") + ".mkv");
+                try { WriteMkv(mm, marked, false, false); using (var f = new MkvFile(mm)) Check("Versionsraden: tas bort när spåret läses ur en MKV", f.ReadSubtitles(f.Tracks.First(x => x.IsSubtitle), pc => { }, null).Count == 2); }
+                finally { File.Delete(mm); }
+            }
+
             Console.WriteLine();
             if (muxSkipped) Console.WriteLine("OBS: testet av \"Lägg in i MKV\" hoppades över, eftersom mkvmerge (MKVToolNix) inte är installerat.");
             if (failed == 0) Console.WriteLine("RESULTAT: alla {0} kontroller gick igenom.", checks);

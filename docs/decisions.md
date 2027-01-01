@@ -2,6 +2,20 @@
 
 Nyast först.
 
+## 2027-01-02 – 2.4.46: Texter i en annan hastighet, och en rad sist i filen med versionen
+- **Område:** synkmotorn, spara
+- **Fel (ägaren):** Blacklist S01E17 (4K, utan textspår) gick inte i takt på flera ställen. Den svenska texten synkades med en separat engelsk SRT som hjälp (HDTV-LOL).
+- **Orsak:** den engelska texten är gjord för en tv-sändning som gick cirka 1,9 % fortare än filmen. Felet växer jämnt, från någon sekund i början till 45 s i slutet. Motorn prövade bara kända bildfrekvenser och byggde därför en trappa av 34 avsnitt med fast förskjutning. Den svenska texten ärvde felen.
+- **Beslut:**
+  - **Motorn söker också hastigheter mellan 0,95 och 1,05** (`SyncEngine.FindSpeed`). Hela synken görs då en gång till med den hastigheten, och den väljs bara om passformen blir mer än 0,02 bättre. Annars är resultatet exakt som förut.
+  - **Sökningen följer rutan Upptäck bildfrekvensfel**, och hastigheten står under Detaljer.
+  - **Raden "Synkad med Text Sync <version>" läggs sist i synkade texter**, en halv sekund efter sista repliken, i 0,1 s. Ägaren ville inte ha det i filnamnet. Den läggs både i SRT och i MKV-kopian, också i Hel säsong, men inte i en text som bara är skapad ur ljudet eller sparad utan synk. Text Sync tar bort raden vid inläsningen, så den syns bara i andra program.
+- **Mätt, S01E17** (mot Whispers ord): den engelska texten före ord för ord-kontrollen hade 46 % av de jämförda raderna inom 1 s, nu 96 %, och kontrollen behöver inte rätta något. Den svenska texten fick 6 avsnitt (förut 28), och 89,5 % av radstarterna inom 0,5 s från en engelsk rad (förut 84,0 %).
+- **Andra texter:** S01E05, S04E01 och Underworld: Blood Wars behåller den vanliga synken. Sökningen tar 1–3 s, och hittas en annan hastighet görs synken två gånger.
+- **Inte klarlagt:** synken som ägaren gjorde kördes på en annan dator, och loggen därifrån är inte läst. Omsynken här gav samma sorts fel men inte exakt samma tider.
+- **Ej provat:** att spara i fönstret med riktiga klick, och hur raden ser ut i en TV eller spelare.
+- **Test:** 399 av 399 kontroller (15 nya).
+
 ## 2027-01-01 – 2.4.45: Programmet installeras i Program Files
 - **Område:** installation, säkerhet
 - **Önskemål (ägaren):** programmet ska installeras där Windows normalt lägger program, inte i något som ser ut som en temp-mapp. Ersätter standardmappen `%LOCALAPPDATA%\Programs\Text Sync` i 2.4.44 och att mappar som kräver administratör nekades.

@@ -97,7 +97,7 @@ När en funktion ändras eller läggs till som användaren märker: uppdatera fa
 
 ## Synkmotorn (Engine.cs) i korthet
 
-1. **Global sökning:** korskorrelation (FFT) av "tal pågår"-signaler för varje bildfrekvenskandidat. Bästa förskjutning och skala väljs.
+1. **Global sökning:** korskorrelation (FFT) av "tal pågår"-signaler för varje bildfrekvenskandidat. Bästa förskjutning och skala väljs. `FindSpeed` letar också efter andra hastigheter (0,95–1,05), t.ex. en tv-sändning som gick 1,9 % fortare. Då görs hela synken en gång till, och den bästa väljs.
 2. **Lokala mätpunkter:** var 10:e sekund (±30 s fönster) beräknas hur väl varje förskjutning inom ±20 s passar. Måttet är 50 % överlapp och 50 % träff på repliksstarter. Starterna gör träffen skarp i tät dialog.
 3. **Linjär drift** anpassas robust till mätpunkterna.
 4. **Styckvis synk (Viterbi):** hittar avsnitt med olika förskjutning, alltså klipp och reklampauser. Vid varje hopp prövas alla repliker ±25 s runt gränsen, och en enda brytpunkt väljs.

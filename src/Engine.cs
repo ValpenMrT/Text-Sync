@@ -298,6 +298,7 @@ namespace TextSync
                 if (en < st) en = st + 1000;
                 cues.Add(new Cue(st, en, string.Join("\n", sb)));
             }
+            cues.RemoveAll(IsMark);
             if (!keepOrder) cues.Sort((a, b) => a.Start.CompareTo(b.Start));
             return cues;
         }
@@ -332,6 +333,21 @@ namespace TextSync
             long m = t / 60000; t %= 60000;
             long s = t / 1000; long f = t % 1000;
             return string.Format("{0:00}:{1:00}:{2:00},{3:000}", h, m, s, f);
+        }
+
+        // Raden sist i en synkad text: "Synkad med Text Sync 2.4.46". Den visas i en tiondels sekund, en halv sekund efter sista repliken,
+        // så att den bara märks när man öppnar filen för att redigera (ägarens önskemål 2027-01-01). Den tas bort när texten läses in igen,
+        // så att den varken stör synken, syns i listan eller blir två.
+        public const string MarkText = "Synkad med Text Sync ";
+        static readonly Regex MarkRx = new Regex("^" + MarkText + @"\d+(\.\d+)*$");
+        public static bool IsMark(Cue c) { return c.Text != null && MarkRx.IsMatch(c.Text.Trim()); }
+        public static List<Cue> WithMark(List<Cue> cues)
+        {
+            var res = cues.Where(c => !IsMark(c)).ToList();
+            if (res.Count == 0) return res;
+            double t = res.Max(c => c.End) + 500;
+            res.Add(new Cue(t, t + 100, MarkText + Program.Version));
+            return res;
         }
 
         public static string ToSrt(List<Cue> cues)
@@ -600,9 +616,82 @@ namespace TextSync
         }
 
         // ---------- huvudfunktion
+        // Först som vanligt (samma hastighet eller en känd bildfrekvens). Går texten i en annan hastighet, t.ex. en tv-sändning som
+        // spelades upp 1,9 % fortare, prövas den också. Den väljs bara om hela synken blir klart bättre av det.
         public static SyncResult Sync(List<Cue> refCues, List<Cue> tgtCues, SyncOptions opt, Action<int, string> progress)
         {
             if (progress == null) progress = (p, s) => { };
+            double fit;
+            var std = SyncAt(refCues, tgtCues, opt, 0, progress, out fit);
+            if (!opt.DetectFramerate) return std;
+            double speed = FindSpeed(refCues, tgtCues);
+            if (speed == 0) return std;
+            double fit2;
+            var alt = SyncAt(refCues, tgtCues, opt, speed, progress, out fit2);
+            return fit2 > fit + SpeedGain ? alt : std;
+        }
+
+        const double SpeedGain = 0.02;    // så mycket bättre måste synken bli för att en ovanlig hastighet ska väljas
+        const double SpeedBin = 60, SpeedStep = 0.0004, SpeedMax = 0.05;
+
+        // Hastigheten (0,95–1,05) där texten bäst följer referensen från början till slut. 0 = samma som förut eller en känd bildfrekvens.
+        public static double FindSpeed(List<Cue> refCues, List<Cue> tgtCues)
+        {
+            const double MaxTime = 24 * 3600000.0;
+            var rIv = ToIv(refCues.Where(c => c.Start <= MaxTime).Select(c => new Cue(c.Start, Math.Min(c.End, c.Start + 15000), "")).ToList(), x => x);
+            var tl = tgtCues.Where(c => c.Start <= MaxTime).ToList();
+            var tIv = ToIv(tl, x => x);
+            // en kort text räcker inte för att skilja en annan hastighet från ett klipp
+            if (rIv.Length < 50 || tIv.Length < 50 || tIv[tIv.Length - 1].E - tIv[0].S < 600000) return 0;
+            int la = (int)(rIv[rIv.Length - 1].E / SpeedBin) + 2, lb = (int)(tIv[tIv.Length - 1].E * (1 + SpeedMax) / SpeedBin) + 2;
+            int n = 1; while (n < la + lb) n <<= 1;
+            var ar = Centered(rIv, la, n); var ai = new double[n];
+            FFT(ar, ai, false);
+            Func<double, double> peak = sc =>
+            {
+                var br = Centered(ToIv(tl, x => x * sc), lb, n); var bi = new double[n];
+                FFT(br, bi, false);
+                for (int k = 0; k < n; k++)
+                {
+                    double r = ar[k] * br[k] + ai[k] * bi[k], im = ai[k] * br[k] - ar[k] * bi[k];
+                    br[k] = r; bi[k] = im;
+                }
+                FFT(br, bi, true);
+                return br.Max() / Math.Sqrt(sc);
+            };
+            int steps = (int)Math.Round(SpeedMax / SpeedStep);
+            var v = new double[2 * steps + 1];
+            System.Threading.Tasks.Parallel.For(0, v.Length, i => v[i] = peak(1 + (i - steps) * SpeedStep));
+            int best = 0; for (int i = 1; i < v.Length; i++) if (v[i] > v[best]) best = i;
+            double s = 1 + (best - steps) * SpeedStep, top = v[best];
+            foreach (double d in new[] { -0.0002, -0.0001, 0.0001, 0.0002 })
+            {
+                double x = 1 + (best - steps) * SpeedStep + d, y = peak(x);
+                if (y > top) { top = y; s = x; }
+            }
+            var known = new List<double> { 1 };
+            foreach (var f in FpsPairs) known.Add(f[0] / f[1]);
+            if (known.Any(k => Math.Abs(k - s) < 0.0006)) return 0;
+            return top > 1.05 * known.Max(k => peak(k)) ? s : 0;
+        }
+
+        // "Tal pågår" med medelvärdet borträknat, så att en topp betyder att mönstret stämmer och inte bara att det pratas mycket
+        static double[] Centered(Iv[] iv, int len, int n)
+        {
+            var a = new double[n];
+            foreach (var x in iv)
+                for (int i = Math.Max(0, (int)(x.S / SpeedBin)); i < len && i * SpeedBin < x.E; i++)
+                    a[i] = Math.Min(1, a[i] + Math.Max(0, Math.Min(x.E / SpeedBin, i + 1) - Math.Max(x.S / SpeedBin, i)));
+            double m = 0; for (int i = 0; i < len; i++) m += a[i];
+            m /= len;
+            for (int i = 0; i < len; i++) a[i] -= m;
+            return a;
+        }
+
+        // speed = 0: samma hastighet eller en känd bildfrekvens. Annars räknas texten om med just den hastigheten.
+        // fit = hur väl resultatet passar referensen (överlapp och repliksstarter)
+        static SyncResult SyncAt(List<Cue> refCues, List<Cue> tgtCues, SyncOptions opt, double speed, Action<int, string> progress, out double fit)
+        {
             if (refCues.Count < 5) throw new Exception("Referensen har för få repliker (" + refCues.Count + ").");
             if (tgtCues.Count < 5) throw new Exception("Undertexten som ska synkas har för få repliker (" + tgtCues.Count + ").");
 
@@ -628,8 +717,8 @@ namespace TextSync
             // 1) Global sökning: förskjutning (+ bildfrekvens) via korskorrelation
             progress(5, "Söker global förskjutning…");
             var scales = new List<double[]>();
-            scales.Add(new double[] { 1, 0, 0 });
-            if (opt.DetectFramerate)
+            scales.Add(new double[] { speed > 0 ? speed : 1, 0, 0 });
+            if (opt.DetectFramerate && speed == 0)
                 foreach (var p in FpsPairs) scales.Add(new double[] { p[0] / p[1], p[0], p[1] });
 
             double refEnd = refIv[refIv.Length - 1].E;
@@ -642,7 +731,7 @@ namespace TextSync
             Array.Copy(Signal(refIv, la), ar, la);
             FFT(ar, ai, false);
 
-            double bestNorm = -1, bestOff = 0, bestScale = 1, norm1 = -1; int bestIdx = 0;
+            double bestNorm = -1, bestOff = 0, bestScale = scales[0][0], norm1 = -1; int bestIdx = 0;
             double[] perScaleNorm = new double[scales.Count];
             double[] perScaleOff = new double[scales.Count];
             int maxShift = (int)(opt.MaxOffsetSec * 1000 / Bin);
@@ -683,12 +772,16 @@ namespace TextSync
             // kräv tydlig vinst för att byta bildfrekvens
             if (bestIdx != 0 && bestNorm < norm1 * 1.06 + 0.01)
             {
-                bestIdx = 0; bestScale = 1; bestNorm = norm1; bestOff = perScaleOff[0];
+                bestIdx = 0; bestScale = scales[0][0]; bestNorm = norm1; bestOff = perScaleOff[0];
             }
             res.Scale = bestScale;
             res.OffsetMs = bestOff;
             if (bestIdx != 0)
                 res.FpsText = "Undertexten var gjord för " + Fmt(scales[bestIdx][1]) + " fps – omräknad till " + Fmt(scales[bestIdx][2]) + " fps";
+
+            if (speed > 0)
+                res.FpsText = "Undertexten var gjord för en version som går " + Math.Abs(speed - 1).ToString("0.0 %", CultureInfo.GetCultureInfo("sv-SE")) +
+                    (speed > 1 ? " fortare" : " långsammare") + " än referensen – omräknad";
 
             double gScale = bestScale, gOff = bestOff;
             Func<double, double> gT = x => x * gScale + gOff;
@@ -768,7 +861,7 @@ namespace TextSync
             double inlierFrac = pts > 0 ? (double)inl / pts : 1;
 
             List<Cue> output = outLinear; double scoreOut = scoreLinear;
-            res.Method = "Förskjutning" + (bestIdx != 0 ? " + bildfrekvens" : "") + (la_ != 0 ? " + driftkorrigering" : "");
+            res.Method = "Förskjutning" + (bestIdx != 0 ? " + bildfrekvens" : speed > 0 ? " + hastighet" : "") + (la_ != 0 ? " + driftkorrigering" : "");
             res.OffsetMs = gOff + lb_;
             res.DriftMsPerHour = la_ * 3600000;
 
@@ -786,7 +879,7 @@ namespace TextSync
                 {
                     output = outPw; scoreOut = scorePw;
                     res.Segments = segs;
-                    res.Method = "Styckvis synk (" + segs.Count + " avsnitt)" + (bestIdx != 0 ? " + bildfrekvens" : "");
+                    res.Method = "Styckvis synk (" + segs.Count + " avsnitt)" + (bestIdx != 0 ? " + bildfrekvens" : speed > 0 ? " + hastighet" : "");
                     res.DriftMsPerHour = 0;
                     res.OffsetMs = gOff + (segs.Count > 0 ? segs[0].OffsetMs : 0);
                     for (int i = 0; i < segs.Count; i++) segs[i].OffsetMs += gOff;
@@ -807,6 +900,7 @@ namespace TextSync
             if (res.ScoreAfter < 0.35)
                 res.Notes.Add("Låg matchning. Kontrollera att referensen och undertexten hör till samma film/avsnitt.");
             progress(100, "Klart");
+            fit = scoreOut;
             return res;
         }
 

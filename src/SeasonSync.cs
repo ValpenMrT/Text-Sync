@@ -311,7 +311,7 @@ namespace TextSync
                 if (outPath == null || MainForm.SamePath(outPath, it.RefPath)) throw new InvalidDataException("Det går inte att avgöra var undertexten ska sparas.");
                 if (File.Exists(outPath)) throw new InvalidDataException("Filen " + Path.GetFileName(outPath) + " finns redan och skrivs inte över. Synka avsnittet igen.");
                 int cp, replaced;
-                byte[] bytes = Srt.Encode(Srt.ToSrt(output), Srt.SaveFormat, out cp, out replaced);
+                byte[] bytes = Srt.Encode(Srt.ToSrt(Srt.WithMark(output)), Srt.SaveFormat, out cp, out replaced);
                 res.Run = getRun();   // omgången skapas först när något ska sparas
                 res.Entry = SeasonUndo.Write(res.Run, outPath, bytes, it.Title);
                 bool good = q.Verdict == Verdict.Good && wrongEp == null && wrongLen == null && wrongOrig == null && !truncated && !split;
@@ -414,7 +414,7 @@ namespace TextSync
             int code = -1;
             try
             {
-                Srt.Save(tmp, cues);   // MKV kräver UTF-8, oavsett hur SRT-filen sparas
+                Srt.Save(tmp, Srt.WithMark(cues));   // MKV kräver UTF-8, oavsett hur SRT-filen sparas
                 string args = MainForm.BuildMuxArgs(tracks, film, part, lang, tmp);
                 Log.Info("mkvmerge " + args);
                 var psi = new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };

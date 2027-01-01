@@ -326,7 +326,7 @@ namespace TextSync
                     double next = i + 1 < cues.Count ? cues[i + 1].Start : cues[i].Start + 3000;
                     cues[i].End = Math.Min(cues[i].Start + 5000, Math.Max(cues[i].Start + 500, next));
                 }
-            return cues.Where(c => c.Text.Trim().Length > 0).ToList();
+            return cues.Where(c => c.Text.Trim().Length > 0 && !Srt.IsMark(c)).ToList();
         }
 
         void ReadGroup(MkvTrack track, long end, ulong clusterTc, double toMs, List<Cue> cues)

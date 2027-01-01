@@ -122,6 +122,9 @@ Klicka **Inställningar…** och välj under **Spara** vad SRT-filen sparas för
 
 Spara sedan filen igen med **Spara SRT…**. Valen går inte att blanda, eftersom en fil bara kan ha en teckenkodning. Det första valet är det som fungerar på flest ställen: nya spelare struntar i BOM, och äldre TV-apparater behöver den. **Lägg in i MKV…** påverkas inte, där är texten alltid UTF-8.
 
+**Hur ser jag att en text är synkad med Text Sync, och med vilken version?**
+Öppna SRT-filen i Anteckningar eller ett undertextprogram. Sist i filen står till exempel `Synkad med Text Sync 2.4.46`. Raden visas bara i en tiondels sekund, strax efter sista repliken, så den märks knappt i filmen. Den läggs också in i MKV-kopian. Öppnar du filen i Text Sync igen visas raden inte i listan, och du får aldrig två.
+
 **Kommer programmet ihåg fönstrets storlek?**
 Ja. Storlek, plats och om fönstret var maximerat sparas när du stänger programmet.
 
