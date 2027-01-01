@@ -8,14 +8,14 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyProduct("Text Sync")]
 [assembly: System.Reflection.AssemblyDescription("Synka undertexter mot en referensundertext")]
 [assembly: System.Reflection.AssemblyCopyright("MIT-licens")]
-[assembly: System.Reflection.AssemblyVersion("2.4.43.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.4.43.0")]
+[assembly: System.Reflection.AssemblyVersion("2.4.44.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.4.44.0")]
 
 namespace TextSync
 {
     static class Program
     {
-        public const string Version = "2.4.43";
+        public const string Version = "2.4.44";
 
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
@@ -28,9 +28,34 @@ namespace TextSync
             AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowCrash(e.ExceptionObject as Exception);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Log.Info("Startar");
+            if (args.Length == 1 && args[0] == "--uninstall") { Theme.Set(Theme.WantDark(Theme.Mode)); Installer.RunUninstall(); return; }
+            // startat av ett annat Text Sync, som väntar på att fönstret visas: efter en uppdatering eller efter installationen
+            bool updated = args.Length == 2 && args[0] == "--updated"; string starter = null;
+            if (updated || args.Length == 2 && args[0] == "--started") { starter = args[1]; args = new string[0]; }
+            Log.Info("Startar" + (updated ? " efter en uppdatering" : ""));
             CleanupTemp();
+            // startas filen direkt (inte via en film eller undertext) erbjuds installation, se Installer.ShouldOffer
+            if (args.Length == 0 && !Installer.RunningInstalled &&
+                Installer.ShouldOffer(Installer.InstalledDir != null ? Installer.InstalledVersion ?? "0" : null, Tools.GetSetting("installdeclined", ""), Version))
+            {
+                Theme.Set(Theme.WantDark(Theme.Mode));
+                using (var d = new InstallDialog(true))
+                {
+                    var a = d.ShowDialog();
+                    if (a == DialogResult.OK)
+                    {
+                        try { Installer.StartInstalled(d.Done); return; }
+                        catch (Exception ex)
+                        {
+                            MessageBox.Show(MainForm.StartFailed(d.Done, ex) + "\n\nProgrammet körs nu från filen du startade i stället.", "Text Sync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                    }
+                    else if (a == DialogResult.Ignore) Tools.SetSetting("installdeclined", Version);
+                    else return;
+                }
+            }
             var f = new MainForm();
+            f.Shown += (s, e) => { Installer.Started(starter); if (updated) f.ShowUpdated(); };
             // "Öppna med" / dra fil till exe: MKV → referens, SRT → mål
             f.Shown += (s, e) => f.RouteFiles(args, true);
             Application.Run(f);

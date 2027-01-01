@@ -8,7 +8,7 @@ namespace TextSync
 {
     // Kontrollerar vid start om det finns en nyare version bland releaserna på GitHub, och hämtar vad som är ändrat i varje version
     // (bannern i huvudfönstret och fönstret Nyheter, NewsDialog).
-    // Ingenting laddas ner av programmet: bannern i huvudfönstret öppnar filen i webbläsaren, som laddar ner den.
+    // Är programmet installerat hämtar och byter det själv till den nya versionen (Installer.cs). Annars öppnas filen i webbläsaren.
     // Går kontrollen inte att göra (inget nät, GitHub svarar inte) händer ingenting, och det står i loggen.
     public static class UpdateCheck
     {
@@ -20,6 +20,8 @@ namespace TextSync
         {
             public string Version;   // till exempel "2.4.30"
             public string Url;       // exe-filen i releasen, eller sidan med releaserna om filen inte hittades
+            public string Sha256;    // exe-filens kontrollsumma enligt GitHub, null när den inte är känd (reservflödet)
+            public bool HasExe { get { return Url != null && Url.StartsWith(DownloadPrefix, StringComparison.Ordinal) && Url.EndsWith(".exe", StringComparison.OrdinalIgnoreCase); } }
             public string Notes = "";   // vad som är ändrat i versionen, som vanlig text (CleanNotes)
         }
 
@@ -110,7 +112,13 @@ namespace TextSync
                         {
                             var ad = a as System.Collections.Generic.Dictionary<string, object>;
                             string u = ad != null && ad.TryGetValue("browser_download_url", out v) ? v as string : null;
-                            if (u != null && u.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && u.StartsWith(DownloadPrefix, StringComparison.Ordinal)) { r.Url = u; break; }
+                            if (u != null && u.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && u.StartsWith(DownloadPrefix, StringComparison.Ordinal)) 
+                            {
+                                r.Url = u;
+                                string dg = ad.TryGetValue("digest", out v) ? v as string : null;
+                                if (dg != null && Regex.IsMatch(dg, "^sha256:[0-9a-fA-F]{64}$")) r.Sha256 = dg.Substring(7);
+                                break;
+                            }
                         }
                     res.Add(r);
                 }

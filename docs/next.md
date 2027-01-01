@@ -177,6 +177,13 @@ Mätt mot Blacklist S04E01 (`test/SubDiag.cs`, se beslutsloggen). Kvar:
 - **Ingen förhandsvisning** av vad som tas bort före synken. Efter synken syns ändringen i listan och kan ångras.
 - **Namn med små bokstäver** ("John:") och `#` som musiktecken tas inte bort.
 
+## Kvar efter installationen 2.4.44
+- **Uppdateringen fungerar tidigast från 2.4.44 till nästa version.** Den som har en äldre version hämtar 2.4.44 för hand en gång.
+- **Smart App Control** kan stoppa en ny version. Då är den gamla kvar, och användaren får en förklaring.
+- **Kraschar en ny version efter att fönstret har visats** finns ingen automatisk väg tillbaka. Kraschar den före det läggs den gamla tillbaka.
+- **Strömavbrott mitt i filbytet** (mellan två namnbyten) kan lämna mappen utan `TextSync.exe`. Den förra versionen ligger då kvar som `TextSync.old….exe`.
+- **Filtyper** (Öppna med) kopplas inte till programmet vid installationen.
+
 ## Kvar från product-check 2026-11-10 (uppspelning, kan vänta)
 - **Filmfönstret är inte provat** i Windows N och i högkontrast (2.4.43).
 - **Filer utan bild** (t.ex. `.mka`) går inte att spela upp. Felmeddelandet säger att filmen kan sakna bild.

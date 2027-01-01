@@ -309,7 +309,7 @@ namespace TextSync
             var updateBar = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, WrapContents = true, Visible = false, BackColor = Theme.Card, Padding = new Padding(10, 6, 10, 6), Margin = new Padding(0, 0, 0, 8) };
             var updateText = new Label { AutoSize = true, Margin = new Padding(0, 3, 10, 0), Font = new Font(Font, FontStyle.Bold) };
             var updateNews = new HandLink { Text = "Vad är nytt?", AutoSize = true, Margin = new Padding(0, 3, 14, 0), LinkColor = Accent };
-            var updateGet = new HandLink { Text = "Ladda ner", AutoSize = true, Margin = new Padding(0, 3, 14, 0), LinkColor = Accent };
+            var updateGet = new HandLink { Text = Installer.RunningInstalled ? "Uppdatera nu" : "Ladda ner", AutoSize = true, Margin = new Padding(0, 3, 14, 0), LinkColor = Accent };
             var updateHide = new HandLink { Text = "Inte nu", AutoSize = true, Margin = new Padding(0, 3, 0, 0), LinkColor = Accent };
             // på en egen rad under: första raden av det som är ändrat i den nya versionen
             var updateWhat = new Label { AutoSize = true, Margin = new Padding(0, 4, 0, 0), ForeColor = Muted, UseMnemonic = false, Visible = false };
@@ -317,7 +317,8 @@ namespace TextSync
             updateGet.LinkClicked += (s, e) => DownloadUpdate();
             updateHide.LinkClicked += (s, e) => updateBar.Visible = false;
             tips.SetToolTip(updateNews, "Visar vad som är ändrat i varje version sedan den du har.");
-            tips.SetToolTip(updateGet, "Öppnar webbläsaren, som laddar ner den nya filen. Stäng sedan Text Sync, starta den nya filen och ta bort den gamla.");
+            tips.SetToolTip(updateGet, Installer.RunningInstalled ? "Hämtar den nya versionen, stänger Text Sync och öppnar det igen."
+                : "Öppnar webbläsaren, som laddar ner den nya filen. Stäng sedan Text Sync, starta den nya filen och klicka Installera (eller länken Installera… längst ner till höger). Sedan räcker ett klick nästa gång.");
             tips.SetToolTip(updateHide, "Döljer raden. Den visas igen nästa gång programmet startas.");
             updateBar.Controls.Add(updateText); updateBar.Controls.Add(updateNews); updateBar.Controls.Add(updateGet); updateBar.Controls.Add(updateHide);
             updateBar.SetFlowBreak(updateHide, true);
@@ -836,7 +837,7 @@ namespace TextSync
             };
             ctrls.Add(muxBtn);
             // tabell (FlowLayoutPanel placerar NumericUpDown fel vid hög DPI)
-            var brow = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, ColumnCount = ctrls.Count + 3, RowCount = 1, Margin = new Padding(0) };
+            var brow = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, ColumnCount = ctrls.Count + 4, RowCount = 1, Margin = new Padding(0) };
             for (int i = 0; i < ctrls.Count; i++)
             {
                 brow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -844,16 +845,19 @@ namespace TextSync
                 brow.Controls.Add(ctrls[i], i, 0);
             }
             brow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            brow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            brow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            for (int i = 0; i < 3; i++) brow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var installLink = new HandLink { Text = "Installera…", AutoSize = true, Anchor = AnchorStyles.Right, LinkColor = Accent, Margin = new Padding(3, 0, 14, 0), Visible = !Installer.RunningInstalled };
+            installLink.LinkClicked += (s, e) => InstallNow();
+            tips.SetToolTip(installLink, "Lägger Text Sync i Startmenyn. Sedan kan programmet uppdatera sig med ett klick.");
+            brow.Controls.Add(installLink, ctrls.Count + 1, 0);
             // Nyheter: vad som är ändrat i varje version (fönstret NewsDialog). Finns alltid, också när ingen ny version finns.
             var newsLink = new HandLink { Text = "Nyheter", AutoSize = true, Anchor = AnchorStyles.Right, LinkColor = Accent, Margin = new Padding(3, 0, 14, 0) };
             newsLink.LinkClicked += (s, e) => ShowNews();
             tips.SetToolTip(newsLink, "Visar vad som är nytt i den här versionen och i de senaste versionerna.");
-            brow.Controls.Add(newsLink, ctrls.Count + 1, 0);
+            brow.Controls.Add(newsLink, ctrls.Count + 2, 0);
             helpLink = new HandLink { Text = "Hjälp", AutoSize = true, Anchor = AnchorStyles.Right, LinkColor = Accent };
             helpLink.LinkClicked += (s, e) => ShowHelp();
-            brow.Controls.Add(helpLink, ctrls.Count + 2, 0);
+            brow.Controls.Add(helpLink, ctrls.Count + 3, 0);
             // raden med Spara ligger under rutan som rullar, så att den alltid syns
             var foot = new Panel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16, 8, 16, 18) };
             foot.Controls.Add(brow);
@@ -1535,9 +1539,10 @@ namespace TextSync
         List<UpdateCheck.Release> releases;   // releaserna på GitHub, den nyaste först. null tills de har hämtats (vid start, eller när Nyheter öppnas)
         bool newsBusy;
 
-        // Öppnar den nyaste versionens exe-fil i webbläsaren, som laddar ner den. Programmet byter inte ut sig självt.
-        void DownloadUpdate()
+        // Ett installerat program hämtar den nya versionen, byter ut sin fil och startar om. Annars öppnas den nya filen i webbläsaren.
+        async void DownloadUpdate()
         {
+            if (Installer.RunningInstalled && releases != null && releases.Count > 0 && releases[0].HasExe) { await UpdateSelf(releases[0]); return; }
             string url = releases != null && releases.Count > 0 ? releases[0].Url : UpdateCheck.ReleasesUrl;
             try { Process.Start(url); }
             catch (Exception ex)
@@ -1545,6 +1550,97 @@ namespace TextSync
                 Log.Error("Kunde inte öppna " + url, ex);
                 MessageBox.Show(this, "Webbläsaren gick inte att öppna. Den nya versionen finns på:\n" + UpdateCheck.ReleasesUrl, Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
+        }
+
+        // Frågar om osparad text innan programmet startas om. true = fortsätt.
+        bool ConfirmRestart(string okText)
+        {
+            return !unsaved || synced == null || ConfirmDialog.Ask(this, Caption,
+                "Den synkade undertexten är inte sparad. Programmet startas om, och då försvinner den.\n\nKlicka Avbryt och sedan Spara SRT… om du vill behålla den.", okText, "Avbryt");
+        }
+
+        async System.Threading.Tasks.Task UpdateSelf(UpdateCheck.Release r)
+        {
+            if (busy) { MessageBox.Show(this, "Vänta tills Text Sync är klart med det som pågår, och klicka sedan Uppdatera nu igen.", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (!ConfirmRestart("Uppdatera utan att spara")) return;
+            string dir = Installer.InstalledDir, final = "";
+            cts = new CancellationTokenSource(); var token = cts.Token;
+            SetBusy(true, "Hämtar version " + r.Version + "…");
+            bool done = false;
+            try
+            {
+                await System.Threading.Tasks.Task.Run(() =>
+                {
+                    r = Installer.WithChecksum(r);
+                    Installer.DownloadUpdate(r, dir, (d, t) => Progress((int)(100 * d / Math.Max(1, t)), null), token);
+                });
+                token.ThrowIfCancellationRequested();
+                statusLabel.Text = "Installerar och startar om…"; syncBtn.Enabled = false;   // nu går det inte att avbryta
+                SaveWindowPlace();   // den nya versionen läser platsen innan den här har stängts
+                await System.Threading.Tasks.Task.Run(() => Installer.SwapAndStart(dir));
+                Log.Info("Uppdaterade till " + r.Version);
+                done = true;
+            }
+            catch (OperationCanceledException) { final = "Uppdateringen avbröts."; }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                MessageBox.Show(this, "Windows lät inte den nya versionen starta (" + ex.Message.TrimEnd('.') + "). Det beror oftast på Smart App Control, och kan gå över efter en stund.\n\n" +
+                    "Du har kvar version " + Program.Version + ", och ingenting är ändrat.", Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            catch (Installer.RollbackException ex)
+            {
+                Log.Error("Den gamla versionen kunde inte läggas tillbaka", ex);
+                MessageBox.Show(this, ex.Message, Caption, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Uppdateringen misslyckades", ex);
+                MessageBox.Show(this, "Uppdateringen gick inte att göra. " + Friendly(ex) + "\n\nDu har kvar version " + Program.Version + ".", Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally { cts = null; SetBusy(false, final); }
+            if (done) { unsaved = false; Close(); }
+        }
+
+        internal void ShowUpdated() { SetStatus("✔ Text Sync är uppdaterat till version " + Program.Version + ". Klicka Nyheter för att se vad som är nytt.", true); }
+
+        // Det nyss installerade programmet gick inte att starta
+        internal static string StartFailed(Installer.Setup s, Exception ex)
+        {
+            if (ex is Installer.RollbackException) return ex.Message;
+            string why = ex is System.ComponentModel.Win32Exception ? "Windows lät inte programmet starta (" + ex.Message.TrimEnd('.') + "). Det beror oftast på Smart App Control, och kan gå över efter en stund." : Friendly(ex);
+            return s.Restored ? "Installationen gick inte att göra. " + why + "\n\nVersion " + s.BeforeVersion + " är kvar som den var."
+                              : "Text Sync är installerat, men startade inte. " + why + "\n\nFörsök från Startmenyn om en stund.";
+        }
+
+        // Länken Installera… (finns bara när programmet körs utan att vara installerat)
+        async void InstallNow()
+        {
+            if (busy) return;
+            string have = Installer.InstalledDir, ver = Installer.InstalledVersion;
+            if (have != null && UpdateCheck.IsNewer(ver, Program.Version))
+            {
+                // en gammal fil, t.ex. från ett USB-minne: byt inte ut den nyare installationen mot den
+                if (!ConfirmDialog.Ask(this, Caption, "En nyare version, " + ver + ", är redan installerad. Det här är version " + Program.Version + ".\n\nVill du öppna den installerade i stället?", "Öppna " + ver, "Avbryt")
+                    || !ConfirmRestart("Fortsätt utan att spara")) return;
+                try { Installer.Start(have); }
+                catch (Exception ex) { Log.Error("Det installerade programmet kunde inte startas", ex); MessageBox.Show(this, "Den installerade versionen gick inte att starta: " + Friendly(ex), Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                unsaved = false; Close(); return;
+            }
+            if (!ConfirmRestart("Fortsätt utan att spara")) return;
+            using (var d = new InstallDialog(false))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                SaveWindowPlace();
+                Enabled = false; Exception fel = null;
+                try { await System.Threading.Tasks.Task.Run(() => Installer.StartInstalled(d.Done)); } catch (Exception ex) { fel = ex; }
+                Enabled = true;
+                if (fel != null)
+                {
+                    MessageBox.Show(this, StartFailed(d.Done, fel), Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+            unsaved = false; Close();
         }
 
         // Fönstret Nyheter: vad som är ändrat i varje version. Listan hämtades vid start. Gick det inte då (inget nät) görs ett nytt försök här.
@@ -1580,7 +1676,7 @@ namespace TextSync
 
         void OpenNews()
         {
-            using (var d = new NewsDialog(releases, Program.Version))
+            using (var d = new NewsDialog(releases, Program.Version, Installer.RunningInstalled))
                 if (d.ShowDialog(this) == DialogResult.Yes) DownloadUpdate();
         }
 
@@ -1614,7 +1710,7 @@ namespace TextSync
                 "Ligger några rader fel: markera dem, högerklicka och välj Synka om markerade rader (Ctrl+R). De flyttas så att de passar referensen och delas som den. " +
                 "Visa ovanför listan döljer grå rader eller visar bara röda eller blå. Ett klick på en färgad ruta i resultatet (t.ex. \"2 röda rader\" eller \"⚠ 14 rader att kontrollera\") gör samma sak. Knappen Visa alla rader visar hela listan igen. Sök (Ctrl+F) letar i texten, Enter hoppar till nästa träff.\n\n" +
                 "Verktygen för synk mot ljudet (0,6–1,4 GB) och för betydelsejämförelsen (0,5 GB) ligger i mappen tools i " + Log.Dir + ". Mappen kan tas bort när Text Sync är stängt, och verktygen hämtas igen vid behov.\n\n" +
-                "Nyheter (bredvid Hjälp) visar vad som är nytt i varje version.\n\n" +
+                "Nyheter (bredvid Hjälp) visar vad som är nytt i varje version. Är programmet installerat (länken Installera…) räcker det att klicka Uppdatera nu när det finns en ny version. Ta bort programmet i Windows Inställningar → Appar.\n\n" +
                 "Text Sync " + Program.Version + " · MIT-licens\n" +
                 "Loggfil (för felsökning): " + Log.FilePath + "\n\n" +
                 "Vill du öppna mappen med loggfilen?",
@@ -1623,6 +1719,12 @@ namespace TextSync
             {
                 try { Directory.CreateDirectory(Log.Dir); Process.Start("explorer.exe", "\"" + Log.Dir + "\""); } catch { }
             }
+        }
+
+        void SaveWindowPlace()
+        {
+            if (WindowState != FormWindowState.Minimized || !RestoreBounds.IsEmpty)
+                Tools.SetSetting("window", Tools.FormatWindow(WindowState == FormWindowState.Normal ? Bounds : RestoreBounds, WindowState == FormWindowState.Maximized));
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -1644,8 +1746,7 @@ namespace TextSync
             }
             StopPlay();
             // kom ihåg storlek och plats till nästa gång. Är fönstret maximerat sparas storleken det hade före.
-            if (WindowState != FormWindowState.Minimized || !RestoreBounds.IsEmpty)
-                Tools.SetSetting("window", Tools.FormatWindow(WindowState == FormWindowState.Normal ? Bounds : RestoreBounds, WindowState == FormWindowState.Maximized));
+            SaveWindowPlace();
             base.OnFormClosing(e);
         }
     }

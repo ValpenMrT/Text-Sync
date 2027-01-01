@@ -8,8 +8,8 @@ namespace TextSync
 {
     public class NewsDialog : Form
     {
-        // DialogResult.Yes = användaren klickade Ladda ner. Knappen finns bara när en nyare version finns.
-        public NewsDialog(List<UpdateCheck.Release> all, string current)
+        // DialogResult.Yes = användaren klickade Uppdatera (installerat program) eller Ladda ner. Knappen finns bara när en nyare version finns.
+        public NewsDialog(List<UpdateCheck.Release> all, string current, bool canUpdate = false)
         {
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F);
@@ -47,7 +47,7 @@ namespace TextSync
             Button get = null;
             if (newer > 0)
             {
-                get = new Button { Text = "Ladda ner " + latest, AutoSize = true, MinimumSize = new Size(150, 30), Height = 30, DialogResult = DialogResult.Yes, TabIndex = 0, Tag = "primary", FlatStyle = FlatStyle.Flat };
+                get = new Button { Text = (canUpdate ? "Uppdatera till " : "Ladda ner ") + latest, AutoSize = true, MinimumSize = new Size(150, 30), Height = 30, DialogResult = DialogResult.Yes, TabIndex = 0, Tag = "primary", FlatStyle = FlatStyle.Flat };
                 btns.Controls.Add(get);
             }
             var bar = new Panel { Dock = DockStyle.Bottom, Height = 54, Padding = new Padding(16, 10, 13, 10) };

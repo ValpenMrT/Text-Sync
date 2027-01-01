@@ -5,6 +5,14 @@ Text Sync är inte signerat med ett köpt certifikat.
 - Står det *"Windows skyddade datorn"*: klicka **Mer information** och sedan **Kör ändå**.
 - Står det att *Smart App Control* blockerade programmet: då går det tyvärr inte att köra på den datorn. Stäng inte av Smart App Control för Text Sync skull, för det går inte att slå på igen utan att installera om Windows.
 
+**Måste jag installera programmet?**
+Nej, men då kan det uppdatera sig med ett klick. Första gången du startar filen frågar den:
+- **Installera:** programmet läggs i mappen som föreslås (`%LOCALAPPDATA%\Programs\Text Sync`) eller i en mapp du väljer med **Bläddra…**. Det hamnar i Startmenyn och, om du vill, på skrivbordet. Ingen administratör behövs. Mappar som kräver administratör, till exempel `C:\Program Files`, går inte att välja. Filen du hämtade kan du sedan ta bort.
+- **Kör utan att installera:** programmet fungerar som vanligt och frågar inte igen. Ångrar du dig finns länken **Installera…** längst ner till höger.
+
+**Hur tar jag bort programmet?**
+Öppna Windows **Inställningar → Appar → Installerade appar**, leta upp Text Sync och välj **Avinstallera**. Dina filmer och undertexter rörs inte. Kryssa i rutan om du också vill ta bort inställningar och hämtade verktyg. Kopior av undertexter som en äldre version av programmet har skrivit över sparas ändå, och du får veta var de ligger. Har du inte installerat programmet räcker det att ta bort filen.
+
 **Hur gör jag?**
 1. Dra in filmen (MKV) och den svenska undertexten (SRT, ASS, SSA eller VTT) i fönstret. Det går också att klicka var som helst i ruta 1 eller 2 och välja filen.
 2. Klicka **Synka**. Medan programmet arbetar är knappen du klickade på **Avbryt** (också **Lägg in i MKV…**).
@@ -256,13 +264,15 @@ Bäst på hela filmer och avsnitt. På korta klipp, som 10 minuter, kan synken h
 Nej. Allt körs på din egen dator. Internet behövs bara första gången, för att hämta verktygen. Vid start frågar programmet också GitHub om det finns en nyare version (se nästa fråga). Då skickas ingenting om dina filer, bara vilken version av Text Sync du har.
 
 **Det står att det finns en ny version. Vad gör jag?**
-Varje gång programmet startas kontrollerar det om en nyare version finns på GitHub. Finns det en visas en rad under rutorna för filerna, och under den står kort vad som är nytt i den senaste versionen. Klicka **Vad är nytt?** för att se allt som har ändrats sedan din version. Klicka **Ladda ner**, så öppnas webbläsaren och hämtar den nya filen (`TextSync-<version>.exe`). Stäng sedan Text Sync, starta den nya filen och ta bort den gamla. Inställningarna följer med.
-- Varnar Windows för den nya filen: klicka **Mer information** och sedan **Kör ändå**, som första gången.
+Varje gång programmet startas kontrollerar det om en nyare version finns på GitHub. Finns det en visas en rad under rutorna för filerna, och under den står kort vad som är nytt i den senaste versionen. Klicka **Vad är nytt?** för att se allt som har ändrats sedan din version.
+- **Är programmet installerat** klickar du **Uppdatera nu**. Programmet hämtar den nya versionen, kontrollerar den, stänger sig och öppnas igen när det är klart. Har du en undertext som inte är sparad frågar det först. Går något fel har du kvar den version du hade.
+- **Kör du utan att installera** klickar du **Ladda ner**, så hämtar webbläsaren den nya filen (`TextSync-<version>.exe`). Stäng Text Sync och starta den nya filen. Klicka **Installera** där, så räcker ett klick nästa gång. Visas inte frågan finns länken **Installera…** längst ner till höger. Varnar Windows: klicka **Mer information** och sedan **Kör ändå**.
+- Inställningarna följer alltid med.
 - **Inte nu** döljer raden tills programmet startas nästa gång.
 - Utan internet händer ingenting. Programmet fungerar som vanligt.
 
 **Var ser jag vad som är nytt i programmet?**
-Klicka **Nyheter** längst ner till höger, bredvid Hjälp. Fönstret visar vad som är ändrat i varje version, den nyaste först. Versioner som är nyare än din är märkta **(ny)**, och din egen **(den du har)**. Finns en nyare version har fönstret knappen **Ladda ner**.
+Klicka **Nyheter** längst ner till höger, bredvid Hjälp. Fönstret visar vad som är ändrat i varje version, den nyaste först. Versioner som är nyare än din är märkta **(ny)**, och din egen **(den du har)**. Finns en nyare version har fönstret knappen **Uppdatera** (eller **Ladda ner**, om programmet inte är installerat).
 - Texten hämtas från GitHub, så internet behövs. Går det inte säger programmet det.
 - Finns en ny version står det också kort vad som är nytt i raden under rutorna för filerna, med länken **Vad är nytt?**.
 

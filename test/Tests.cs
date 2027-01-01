@@ -953,6 +953,67 @@ namespace TextSync
                     !UpdateCheck.IsNewer("2.4.25", "2.4.25") && !UpdateCheck.IsNewer("2.4.24", "2.4.25") && !UpdateCheck.IsNewer("2.5", "2.5.0") && !UpdateCheck.IsNewer("2.5.0", "2.5") &&
                     !UpdateCheck.IsNewer("abc", "2.4") && !UpdateCheck.IsNewer("", "2.4") && !UpdateCheck.IsNewer(null, "2.4") && !UpdateCheck.IsNewer("2.4.1.1.1", "2.4"));
 
+                // installation och uppdatering, i en egen mapp och en egen registernyckel
+                {
+                    string ir = Path.Combine(Path.GetTempPath(), "TextSync_inst_" + Guid.NewGuid().ToString("N")), d1 = Path.Combine(ir, "Å b & c", "Text Sync"), d2 = Path.Combine(ir, "annan");
+                    string k0 = Installer.RegKey, s0 = Installer.StartMenu, b0 = Installer.Desktop;
+                    Installer.RegKey = @"Software\TextSyncTest_" + Guid.NewGuid().ToString("N"); Installer.StartMenu = Path.Combine(ir, "start"); Installer.Desktop = Path.Combine(ir, "skrivbord");
+                    try
+                    {
+                        Directory.CreateDirectory(ir);
+                        string src = Path.Combine(ir, "kalla.exe"), exe = Path.Combine(d1, "TextSync.exe"); File.WriteAllText(src, "v1");
+                        Check("Installation: mappen skapas, och en hel disk, en halv sökväg och programmets datamapp nekas",
+                            Installer.CheckDir(d1) == null && Installer.CheckDir(@"C:\") != null && Installer.CheckDir("mapp") != null && Installer.CheckDir("") != null && Installer.CheckDir(Path.Combine(ir, "a%20b")) != null && Installer.CheckDir(Log.Dir) != null);
+                        Check("Installation: en vald mapp får en egen undermapp, men inte två",
+                            Installer.WithOwnFolder(@"D:\Program") == @"D:\Program\Text Sync" && Installer.WithOwnFolder(@"D:\Text Sync") == @"D:\Text Sync" && Installer.WithOwnFolder(@"D:\") == @"D:\Text Sync");
+                        bool none = Installer.InstalledDir == null;
+                        Installer.Install(src, d1, true);
+                        Check("Installation: programfil, genvägar och raden i Windows lista finns",
+                            none && File.ReadAllText(exe) == "v1" && File.Exists(Path.Combine(ir, "start", "Text Sync.lnk")) && File.Exists(Path.Combine(ir, "skrivbord", "Text Sync.lnk")) &&
+                            Installer.InstalledDir == d1 && Installer.InstalledVersion == Program.Version && !Installer.RunningInstalled);
+                        File.WriteAllText(Path.Combine(d1, "TextSync.new.exe"), "v2");
+                        string old = Installer.Swap(d1); bool swapped = File.ReadAllText(exe) == "v2" && File.ReadAllText(old) == "v1";
+                        Installer.Rollback(d1, old);
+                        Check("Uppdatering: filen byts, och den gamla kommer tillbaka om den nya inte kan starta", swapped && File.ReadAllText(exe) == "v1" && Directory.GetFiles(d1).Length == 1);
+                        bool threw = false; try { Installer.Swap(d1); } catch (FileNotFoundException) { threw = true; }
+                        Check("Uppdatering: saknas den nya filen är den gamla kvar", threw && File.ReadAllText(exe) == "v1");
+                        File.WriteAllText(src, "v3");
+                        var su = Installer.Install(src, d1, false); bool both = su.Old != null && File.ReadAllText(su.Old) == "v1" && File.ReadAllText(exe) == "v3";
+                        Installer.UndoInstall(su);
+                        Check("Installation: startar inte den nya versionen läggs den förra tillbaka, med genvägen", both && su.Restored && File.ReadAllText(exe) == "v1" && Directory.GetFiles(d1).Length == 1 && File.Exists(Path.Combine(ir, "skrivbord", "Text Sync.lnk")));
+                        su = Installer.Install(src, d2, false); both = File.Exists(exe) && Installer.InstalledDir == d2;
+                        Installer.UndoInstall(su);
+                        Check("Installation: startar den inte i en ny mapp gäller den gamla mappen igen", both && Installer.InstalledDir == d1 && File.ReadAllText(exe) == "v1" && !File.Exists(Path.Combine(d2, "TextSync.exe")));
+                        Installer.Install(src, d2, false); Installer.CleanUp(d2);
+                        Check("Installation: byter man mapp tas den gamla programfilen och genvägen på skrivbordet bort",
+                            Installer.InstalledDir == d2 && !File.Exists(exe) && !File.Exists(Path.Combine(ir, "skrivbord", "Text Sync.lnk")));
+                        Installer.Unregister();
+                        Check("Avinstallation: genvägen och raden i Windows lista försvinner", Installer.InstalledDir == null && !File.Exists(Path.Combine(ir, "start", "Text Sync.lnk")));
+                        var wrong = new UpdateCheck.Release { Version = "9.9", Sha256 = new string('0', 64) };
+                        string sum; using (var sha = System.Security.Cryptography.SHA256.Create()) sum = BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(src))).Replace("-", "");
+                        Check("Uppdatering: utan kontrollsumma nekas filen", Installer.Verify(src, new UpdateCheck.Release { Version = "9.9" }).Contains("saknas"));
+                        string dd = Path.Combine(ir, "data"), cp = Path.Combine(dd, "undo", "20261101-120000", "0001", "film.srt");
+                        Directory.CreateDirectory(Path.GetDirectoryName(cp)); File.WriteAllText(cp, "original"); File.WriteAllText(Path.Combine(dd, "settings.txt"), "x"); Directory.CreateDirectory(Path.Combine(dd, "tools"));
+                        string msg = Installer.RemoveData(dd); bool keptCopy = File.Exists(cp) && !File.Exists(Path.Combine(dd, "settings.txt")) && !Directory.Exists(Path.Combine(dd, "tools")) && msg.Contains("undo");
+                        File.Delete(cp); File.WriteAllText(Path.Combine(dd, "undo", "20261101-120000", "manifest.txt"), "x");
+                        Check("Avinstallation: inställningar och verktyg tas bort, men aldrig kopior av undertexter som har skrivits över", keptCopy && Installer.RemoveData(dd) == "" && !Directory.Exists(dd));
+                        Check("Uppdatering: fel kontrollsumma nekas, och rätt summa på en fil som inte är Text Sync nekas också",
+                            Installer.Verify(src, wrong).Contains("kontrollsumman") && Installer.Verify(src, new UpdateCheck.Release { Version = "9.9", Sha256 = sum }).Contains("inte Text Sync"));
+                    }
+                    finally
+                    {
+                        try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(Installer.RegKey, false); } catch { }
+                        Installer.RegKey = k0; Installer.StartMenu = s0; Installer.Desktop = b0;
+                        try { Directory.Delete(ir, true); } catch { }
+                    }
+                    Check("Installation: frågan visas tills man svarar nej, och igen när en äldre version är installerad",
+                        Installer.ShouldOffer(null, "", "2.5") && !Installer.ShouldOffer(null, "2.4", "2.5") && Installer.ShouldOffer("2.4", "2.4", "2.5") &&
+                        !Installer.ShouldOffer("2.4", "2.5", "2.5") && !Installer.ShouldOffer("2.5", "", "2.5") && !Installer.ShouldOffer("2.6", "", "2.5"));
+                    string dig = new string('a', 64);
+                    var dr = UpdateCheck.ParseList("[{\"tag_name\":\"v2.5\",\"assets\":[{\"digest\":\"sha256:" + dig + "\",\"browser_download_url\":\"" + UpdateCheck.ReleasesUrl + "/download/v2.5/TextSync-2.5.exe\"}]},{\"tag_name\":\"v2.4\",\"assets\":[]}]");
+                    Check("Uppdatering: kontrollsumman läses ur GitHubs svar, och en release utan exe-fil uppdateras inte", dr.Count == 2 && dr[0].Sha256 == dig && dr[0].HasExe && !dr[1].HasExe);
+                }
+
                 // nyheter: listan över releaser, och texten om vad som är ändrat i varje version
                 string intro = "Ladda ner **TextSync-X.exe** här nedanför och starta den.\\n\\nStår det *Windows skyddade datorn*: klicka **Mer information**.\\n\\n## Ändrat i den här versionen\\n\\n";
                 string list = "[" +

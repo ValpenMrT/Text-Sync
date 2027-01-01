@@ -48,7 +48,7 @@ jobs:
           git log -1 --format=%B --output=commit.txt
           if ($LASTEXITCODE -ne 0) { throw "Kunde inte läsa commit-meddelandet." }
           $utf8 = New-Object System.Text.UTF8Encoding $false
-          $intro = "Ladda ner **TextSync-$version.exe** här nedanför och starta den. Ingen installation behövs.`n`n" +
+          $intro = "Ladda ner **TextSync-$version.exe** här nedanför och starta den. Programmet frågar om det ska installeras. Det går också att köra utan att installera.`n`n" +
                    "Står det *Windows skyddade datorn*: klicka **Mer information** och sedan **Kör ändå**. Programmet är osignerat.`n`n" +
                    "## Ändrat i den här versionen`n`n"
           [IO.File]::WriteAllText("notes.md", $intro + [IO.File]::ReadAllText("commit.txt", $utf8), $utf8)

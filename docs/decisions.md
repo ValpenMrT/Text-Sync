@@ -2,6 +2,22 @@
 
 Nyast först.
 
+## 2027-01-01 – 2.4.44: Programmet går att installera och uppdaterar sig med ett klick
+- **Område:** installation, drift, säkerhet
+- **Önskemål (ägaren):** programmet ska gå att installera med valfri mapp och en föreslagen standard, och ett klick på uppdatera ska stänga programmet, installera och öppna den nya versionen. Ersätter beslutet i 2.4.26 att programmet inte byter ut sig självt.
+- **Beslut:**
+  - **Samma exe-fil installerar, uppdaterar och avinstallerar** (`Installer.cs`). Inget separat installationsprogram att bygga, dela ut eller få blockerat. Det går fortfarande att köra utan att installera.
+  - **Standardmappen är `%LOCALAPPDATA%\Programs\Text Sync`**, för den inloggade användaren. Mappar som kräver administratör nekas med en förklaring, annars hade varje uppdatering gett en fråga från Windows.
+  - **Uppdateringen:** filen hämtas till installationsmappen, kontrolleras, byter plats med den som körs (Windows tillåter namnbyte på en exe-fil som körs) och startas. Den gamla stängs först när den nya har visat sitt fönster. Kan den nya inte startas, eller kraschar den innan dess, läggs den gamla tillbaka. Det gäller också när man installerar över en äldre version.
+  - **Utan kontrollsumma görs ingen automatisk uppdatering.** Reservflödet saknar den, så programmet frågar GitHubs API en gång till och ber annars användaren försöka senare.
+  - **En äldre fil byter aldrig ut en nyare installation.** Länken Installera… erbjuder då att öppna den installerade versionen.
+  - **Osparad text:** programmet frågar innan det startar om.
+  - **Avinstallera** finns i Windows lista. Inställningar och verktyg tas bort bara om man kryssar i det.
+- **Invändning:** i 2.4.26 valdes webbläsaren för att användaren skulle se Windows-varningen för en osignerad fil. Den varningen visas inte vid en automatisk uppdatering. Skyddet är i stället att filen bara hämtas via https från projektets egna releaser och kontrolleras mot GitHubs SHA-256 och versionsnumret. Det skyddar inte om någon tar över GitHub-kontot, så tvåstegsinloggning där är viktigt.
+- **Granskat** av en oberoende granskare: inget blockerande. Rättat: den förra versionen sparas tills den nya har startat, återställningen gör nya försök om filen är låst, krasch vid start, kravet på kontrollsumma, nedgradering via Installera…, kopior av överskrivna undertexter (`undo`) tas aldrig bort vid avinstallation, `%` i mappnamnet och texterna för den som har svarat nej till installation.
+- **Provat** med isolerade provbyggen och en lokal server i stället för GitHub: uppdatering 2.4.40 → 2.4.44 (den nya var framme ungefär en sekund efter hämtningen), krasch vid start, fel kontrollsumma, nekad start och avinstallation. I felfallen var den gamla kvar och igång. Ej provat: riktiga musklick i fönstren Installera och Avinstallera, en uppdatering från GitHub på riktigt, en spärr från Smart App Control och högkontrast.
+- **Test:** 377 av 377 kontroller (14 nya).
+
 ## 2027-01-01 – 2.4.43: Eget filmfönster, och ett klick tillbaka till alla rader
 - **Område:** listan, uppspelningen
 - **Önskemål (ägaren):** en lättåtkomlig knapp tillbaka till alla rader, kunna visa bara raderna märkta med en triangel, välja hur långt klippet är, hoppa bakåt i det, en volym som sparas och ett lätt sätt att se den engelska texten.
