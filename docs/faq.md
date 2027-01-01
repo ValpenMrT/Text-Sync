@@ -7,11 +7,14 @@ Text Sync är inte signerat med ett köpt certifikat.
 
 **Måste jag installera programmet?**
 Nej, men då kan det uppdatera sig med ett klick. Första gången du startar filen frågar den:
-- **Installera:** programmet läggs i mappen som föreslås (`%LOCALAPPDATA%\Programs\Text Sync`) eller i en mapp du väljer med **Bläddra…**. Det hamnar i Startmenyn och, om du vill, på skrivbordet. Ingen administratör behövs. Mappar som kräver administratör, till exempel `C:\Program Files`, går inte att välja. Filen du hämtade kan du sedan ta bort.
+- **Installera:** programmet läggs i mappen som föreslås (`C:\Program Files\Text Sync`, där Windows har sina program) eller i en mapp du väljer med **Bläddra…**. Det hamnar i Startmenyn och, om du vill, på skrivbordet. Windows frågar om Text Sync får göra ändringar på datorn: svara **Ja**. Det står *Okänd utgivare*, eftersom programmet inte är signerat. Är du inte administratör på datorn behövs en administratörs lösenord. Annars kan du välja en egen mapp, till exempel under Dokument, och då frågar Windows inte. Filen du hämtade kan du sedan ta bort.
 - **Kör utan att installera:** programmet fungerar som vanligt och frågar inte igen. Ångrar du dig finns länken **Installera…** längst ner till höger.
 
+**Jag installerade version 2.4.44. Hur flyttar jag programmet till den vanliga programmappen?**
+Den versionen hamnade i en dold mapp (`AppData\Local\Programs`). Programmet fungerar och uppdateras där också. Vill du flytta det: stäng Text Sync, hämta den senaste filen från https://github.com/ValpenMrT/Text-Sync/releases, starta den och klicka **Uppdatera**. Visas inte frågan klickar du länken **Installera…** längst ner till höger och sedan **Installera om**. Den gamla filen tas bort och inställningarna följer med.
+
 **Hur tar jag bort programmet?**
-Öppna Windows **Inställningar → Appar → Installerade appar**, leta upp Text Sync och välj **Avinstallera**. Dina filmer och undertexter rörs inte. Kryssa i rutan om du också vill ta bort inställningar och hämtade verktyg. Kopior av undertexter som en äldre version av programmet har skrivit över sparas ändå, och du får veta var de ligger. Har du inte installerat programmet räcker det att ta bort filen.
+Öppna Windows **Inställningar → Appar → Installerade appar**, leta upp Text Sync och välj **Avinstallera**. Svara **Ja** om Windows frågar. Dina filmer och undertexter rörs inte. Kryssa i rutan om du också vill ta bort inställningar och hämtade verktyg. Kopior av undertexter som en äldre version av programmet har skrivit över sparas ändå, och du får veta var de ligger. Använder flera konton på datorn samma installation försvinner programmet för alla. Har du inte installerat programmet räcker det att ta bort filen.
 
 **Hur gör jag?**
 1. Dra in filmen (MKV) och den svenska undertexten (SRT, ASS, SSA eller VTT) i fönstret. Det går också att klicka var som helst i ruta 1 eller 2 och välja filen.
@@ -265,7 +268,7 @@ Nej. Allt körs på din egen dator. Internet behövs bara första gången, för 
 
 **Det står att det finns en ny version. Vad gör jag?**
 Varje gång programmet startas kontrollerar det om en nyare version finns på GitHub. Finns det en visas en rad under rutorna för filerna, och under den står kort vad som är nytt i den senaste versionen. Klicka **Vad är nytt?** för att se allt som har ändrats sedan din version.
-- **Är programmet installerat** klickar du **Uppdatera nu**. Programmet hämtar den nya versionen, kontrollerar den, stänger sig och öppnas igen när det är klart. Har du en undertext som inte är sparad frågar det först. Går något fel har du kvar den version du hade.
+- **Är programmet installerat** klickar du **Uppdatera nu** och svarar **Ja** om Windows frågar. Programmet hämtar den nya versionen, kontrollerar den, stänger sig och öppnas igen när det är klart. Har du en undertext som inte är sparad frågar det först. Går något fel har du kvar den version du hade.
 - **Kör du utan att installera** klickar du **Ladda ner**, så hämtar webbläsaren den nya filen (`TextSync-<version>.exe`). Stäng Text Sync och starta den nya filen. Klicka **Installera** där, så räcker ett klick nästa gång. Visas inte frågan finns länken **Installera…** längst ner till höger. Varnar Windows: klicka **Mer information** och sedan **Kör ändå**.
 - Inställningarna följer alltid med.
 - **Inte nu** döljer raden tills programmet startas nästa gång.

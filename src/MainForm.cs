@@ -317,7 +317,7 @@ namespace TextSync
             updateGet.LinkClicked += (s, e) => DownloadUpdate();
             updateHide.LinkClicked += (s, e) => updateBar.Visible = false;
             tips.SetToolTip(updateNews, "Visar vad som är ändrat i varje version sedan den du har.");
-            tips.SetToolTip(updateGet, Installer.RunningInstalled ? "Hämtar den nya versionen, stänger Text Sync och öppnar det igen."
+            tips.SetToolTip(updateGet, Installer.RunningInstalled ? "Hämtar den nya versionen, stänger Text Sync och öppnar det igen. Frågar Windows om lov: svara Ja."
                 : "Öppnar webbläsaren, som laddar ner den nya filen. Stäng sedan Text Sync, starta den nya filen och klicka Installera (eller länken Installera… längst ner till höger). Sedan räcker ett klick nästa gång.");
             tips.SetToolTip(updateHide, "Döljer raden. Den visas igen nästa gång programmet startas.");
             updateBar.Controls.Add(updateText); updateBar.Controls.Add(updateNews); updateBar.Controls.Add(updateGet); updateBar.Controls.Add(updateHide);
@@ -1563,7 +1563,7 @@ namespace TextSync
         {
             if (busy) { MessageBox.Show(this, "Vänta tills Text Sync är klart med det som pågår, och klicka sedan Uppdatera nu igen.", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             if (!ConfirmRestart("Uppdatera utan att spara")) return;
-            string dir = Installer.InstalledDir, final = "";
+            string dir = Installer.InstalledDir, from = Installer.DownloadDir(dir), final = "";
             cts = new CancellationTokenSource(); var token = cts.Token;
             SetBusy(true, "Hämtar version " + r.Version + "…");
             bool done = false;
@@ -1572,12 +1572,12 @@ namespace TextSync
                 await System.Threading.Tasks.Task.Run(() =>
                 {
                     r = Installer.WithChecksum(r);
-                    Installer.DownloadUpdate(r, dir, (d, t) => Progress((int)(100 * d / Math.Max(1, t)), null), token);
+                    Installer.DownloadUpdate(r, from, (d, t) => Progress((int)(100 * d / Math.Max(1, t)), null), token);
                 });
                 token.ThrowIfCancellationRequested();
-                statusLabel.Text = "Installerar och startar om…"; syncBtn.Enabled = false;   // nu går det inte att avbryta
+                statusLabel.Text = from == dir ? "Installerar och startar om…" : "Svara Ja när Windows frågar. Sedan startar Text Sync om…"; syncBtn.Enabled = false;   // nu går det inte att avbryta
                 SaveWindowPlace();   // den nya versionen läser platsen innan den här har stängts
-                await System.Threading.Tasks.Task.Run(() => Installer.SwapAndStart(dir));
+                await System.Threading.Tasks.Task.Run(() => Installer.SwapAndStart(dir, from, r.Sha256));
                 Log.Info("Uppdaterade till " + r.Version);
                 done = true;
             }
@@ -1710,7 +1710,7 @@ namespace TextSync
                 "Ligger några rader fel: markera dem, högerklicka och välj Synka om markerade rader (Ctrl+R). De flyttas så att de passar referensen och delas som den. " +
                 "Visa ovanför listan döljer grå rader eller visar bara röda eller blå. Ett klick på en färgad ruta i resultatet (t.ex. \"2 röda rader\" eller \"⚠ 14 rader att kontrollera\") gör samma sak. Knappen Visa alla rader visar hela listan igen. Sök (Ctrl+F) letar i texten, Enter hoppar till nästa träff.\n\n" +
                 "Verktygen för synk mot ljudet (0,6–1,4 GB) och för betydelsejämförelsen (0,5 GB) ligger i mappen tools i " + Log.Dir + ". Mappen kan tas bort när Text Sync är stängt, och verktygen hämtas igen vid behov.\n\n" +
-                "Nyheter (bredvid Hjälp) visar vad som är nytt i varje version. Är programmet installerat (länken Installera…) räcker det att klicka Uppdatera nu när det finns en ny version. Ta bort programmet i Windows Inställningar → Appar.\n\n" +
+                "Nyheter (bredvid Hjälp) visar vad som är nytt i varje version. Är programmet installerat (länken Installera…) räcker det att klicka Uppdatera nu när det finns en ny version, och svara Ja om Windows frågar. Ta bort programmet i Windows Inställningar → Appar.\n\n" +
                 "Text Sync " + Program.Version + " · MIT-licens\n" +
                 "Loggfil (för felsökning): " + Log.FilePath + "\n\n" +
                 "Vill du öppna mappen med loggfilen?",

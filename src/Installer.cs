@@ -1,5 +1,5 @@
 // Text Sync - installation, uppdatering på plats och avinstallation. Allt görs av samma exe-fil, utan separat installationsprogram.
-// Programmet installeras för den inloggade användaren (HKCU, ingen administratör), så att en uppdatering inte behöver fråga Windows om lov.
+// Programfilen läggs i C:\Program Files. Det kräver administratör och görs av InstallHelper.cs. Genvägarna och raden i Windows lista gäller den inloggade användaren.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -26,7 +26,12 @@ namespace TextSync
 
         public static string DefaultDir
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Text Sync"); }
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Text Sync"); }
+        }
+        // Den föreslagna mappen i 2.4.44. En installation där föreslås flytta till DefaultDir.
+        public static bool IsOldDefault(string dir)
+        {
+            return MainForm.SamePath(dir, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Text Sync"));
         }
 
         static string Reg(string name)
@@ -75,6 +80,18 @@ namespace TextSync
             }
             catch { return "Sökvägen går inte att använda. Välj en annan mapp."; }
             if (MainForm.SamePath(full, Log.Dir)) return "Den mappen använder Text Sync till inställningar och verktyg. Välj en annan mapp.";
+            var ex = TryWrite(full);
+            if (ex == null || ex is UnauthorizedAccessException) return null;   // kräver administratör: InstallHelper
+            Log.Info("Installationsmappen går inte att använda: " + ex.Message);
+            return "Det går inte att skriva i mappen. Välj en annan mapp.";
+        }
+
+        // Måste Windows fråga om lov innan något ändras i mappen?
+        public static bool NeedsAdmin(string dir) { return TryWrite(dir) is UnauthorizedAccessException; }
+
+        // null = det går att skriva i mappen, som då också har skapats
+        static Exception TryWrite(string full)
+        {
             string made = null;
             try
             {
@@ -85,8 +102,14 @@ namespace TextSync
                 File.WriteAllText(t, ""); File.Delete(t);
                 return null;
             }
-            catch (UnauthorizedAccessException) { Undo(made); return "Mappen kräver administratör. Välj en annan mapp, till exempel den föreslagna. Då kan programmet också uppdateras med ett klick."; }
-            catch (Exception ex) { Undo(made); Log.Info("Installationsmappen går inte att använda: " + ex.Message); return "Det går inte att skriva i mappen. Välj en annan mapp."; }
+            catch (Exception ex) { Undo(made); return ex; }
+        }
+        // Sökvägen i full form. Kastar om den inte går att använda som installationsmapp.
+        internal static string FullDir(string dir)
+        {
+            string full = Path.GetFullPath(dir).TrimEnd('\\');
+            if (!Path.IsPathRooted(dir) || full.Length <= 3 || full.IndexOf('%') >= 0) throw new ArgumentException("Ogiltig mapp: " + dir);
+            return full;
         }
         static void Undo(string made) { try { if (made != null && Directory.Exists(made)) Directory.Delete(made, false); } catch { } }
 
@@ -96,6 +119,7 @@ namespace TextSync
             public string Dir, Old;                 // mappen, och den förra programfilen i den (null = fanns inte)
             public string Before, BeforeVersion;    // installationen som fanns före, kan ligga i en annan mapp (null = fanns inte)
             public bool HadDesktop, Restored;       // Restored = den förra installationen är tillbaka
+            public InstallHelper Admin;             // väntar på besked, om mappen kräver administratör (annars null)
         }
 
         // Installerar filen source i mappen dir, eller uppdaterar installationen som finns där.
@@ -105,26 +129,69 @@ namespace TextSync
             dir = Path.GetFullPath(dir).TrimEnd('\\');
             string lnk = Path.Combine(Desktop, LinkName);
             var s = new Setup { Dir = dir, Before = InstalledDir, BeforeVersion = InstalledVersion, HadDesktop = File.Exists(lnk) };
-            Directory.CreateDirectory(dir);
-            // innehållet läses och skrivs, i stället för File.Copy: märkningen "hämtad från internet" hör till filen som användaren redan har godkänt
-            File.WriteAllBytes(Path.Combine(dir, NewName), File.ReadAllBytes(source));
-            string exe = Path.Combine(dir, ExeName);
-            if (File.Exists(exe)) s.Old = Swap(dir); else File.Move(Path.Combine(dir, NewName), exe);
-            Shortcut(Path.Combine(StartMenu, LinkName), exe);
-            if (desktopLink) Shortcut(lnk, exe); else Quiet(lnk);
-            Register(dir, Program.Version);
-            if (s.Before != null && !MainForm.SamePath(s.Before, dir))
-                using (var k = Registry.CurrentUser.CreateSubKey(RegKey)) k.SetValue(PrevValue, s.Before);
+            string exe = Path.Combine(dir, ExeName), from = s.Before != null && !MainForm.SamePath(s.Before, dir) ? s.Before : null;
+            // en fil från ett annat konto på datorn (Program Files är gemensam) ska också gå att lägga tillbaka
+            if (s.Before == null && File.Exists(exe)) { s.Before = dir; s.BeforeVersion = FileVersion(exe); }
+            byte[] data = File.ReadAllBytes(source);
+            bool fromAdmin = from != null && NeedsAdmin(from);   // annars städar den nya versionen den förra mappen själv (CleanUp)
+            if (fromAdmin || NeedsAdmin(dir)) s.Admin = new InstallHelper(source, InstallHelper.Sha(data), dir, fromAdmin ? from : null);
+            else s.Old = PutFile(data, dir);
+            try
+            {
+                Shortcut(Path.Combine(StartMenu, LinkName), exe);
+                if (desktopLink) Shortcut(lnk, exe); else Quiet(lnk);
+                Register(dir, Program.Version);
+                if (from != null) using (var k = Registry.CurrentUser.CreateSubKey(RegKey)) k.SetValue(PrevValue, from);
+            }
+            catch { if (s.Admin != null) s.Admin.Undo(); throw; }
             Log.Info("Installerade version " + Program.Version + " i " + dir);
             return s;
+        }
+
+        static string FileVersion(string exe)
+        {
+            try { string v = FileVersionInfo.GetVersionInfo(exe).FileVersion ?? ""; return v.Split('.').Length == 4 && v.EndsWith(".0") ? v.Substring(0, v.Length - 2) : v; } catch { return ""; }
+        }
+        // Versionen som redan ligger i mappen om den är nyare än den här, annars null. Den kan vara installerad av ett annat konto.
+        public static string NewerIn(string dir)
+        {
+            string v = FileVersion(Path.Combine(dir, ExeName));
+            return UpdateCheck.IsNewer(v, Program.Version) ? v : null;
+        }
+        // Den förra programfilen om den ligger kvar under sitt tillfälliga namn, annars mappen
+        internal static string OldFile(string dir)
+        {
+            try { var f = Directory.GetFiles(dir, OldPattern); return f.Length > 0 ? f[0] : dir; } catch { return dir; }
+        }
+
+        // Skriver programfilen i dir. Returnerar den förra filens nya namn, eller null om det inte fanns någon.
+        // Innehållet skrivs, i stället för File.Copy: märkningen "hämtad från internet" hör till filen som användaren redan har godkänt.
+        internal static string PutFile(byte[] data, string dir)
+        {
+            string exe = Path.Combine(dir, ExeName), half = Path.Combine(dir, NewName);
+            Directory.CreateDirectory(dir);
+            try
+            {
+                File.WriteAllBytes(half, data);
+                if (File.Exists(exe)) return Swap(dir);
+                File.Move(half, exe); return null;
+            }
+            catch { Quiet(half); throw; }
+        }
+        // Ångrar PutFile
+        internal static void TakeBack(string dir, string old)
+        {
+            if (old != null) Rollback(dir, old); else { Quiet(Path.Combine(dir, ExeName)); Undo(dir); }
         }
 
         // Lägger tillbaka installationen som fanns före. Fanns ingen lämnas den nya kvar: den kan gå att starta senare.
         public static void UndoInstall(Setup s)
         {
-            if (s.Before == null) return;
-            string exe = Path.Combine(s.Dir, ExeName), was = Path.Combine(s.Before, ExeName), lnk = Path.Combine(Desktop, LinkName);
-            if (s.Old != null) Rollback(s.Dir, s.Old); else { Quiet(exe); Undo(s.Dir); }
+            if (s.Before == null) { if (s.Admin != null) s.Admin.Commit(); return; }
+            string was = Path.Combine(s.Before, ExeName), lnk = Path.Combine(Desktop, LinkName);
+            try { if (s.Admin != null) s.Admin.Undo(); else TakeBack(s.Dir, s.Old); }
+            // låg den förra i en annan mapp är den hel: peka tillbaka dit ändå
+            catch (Exception ex) { if (MainForm.SamePath(s.Before, s.Dir) || !File.Exists(was)) throw; Log.Error("Den nya mappen kunde inte städas", ex); }
             Shortcut(Path.Combine(StartMenu, LinkName), was);
             if (s.HadDesktop) Shortcut(lnk, was); else Quiet(lnk);
             Register(s.Before, s.BeforeVersion ?? "");
@@ -142,6 +209,7 @@ namespace TextSync
                 UndoInstall(s);
                 throw;
             }
+            if (s.Admin != null) s.Admin.Commit();
         }
 
         // Tar bort den förra programfilen, också den i den förra mappen om installationen har flyttats
@@ -152,11 +220,12 @@ namespace TextSync
             if (string.IsNullOrEmpty(prev)) return;
             if (!MainForm.SamePath(prev, dir))
             {
-                Quiet(Path.Combine(prev, ExeName)); RemoveOld(prev); Undo(prev);
+                RemoveProgram(prev);
                 if (File.Exists(Path.Combine(prev, ExeName))) return;   // körs fortfarande: nytt försök vid nästa start
             }
             ForgetPrevious();
         }
+        internal static void RemoveProgram(string dir) { Quiet(Path.Combine(dir, ExeName)); RemoveOld(dir); Undo(dir); }
         static void ForgetPrevious() { try { using (var k = Registry.CurrentUser.CreateSubKey(RegKey)) k.DeleteValue(PrevValue, false); } catch { } }
 
         // Raden i Windows Inställningar → Appar → Installerade appar
@@ -173,12 +242,16 @@ namespace TextSync
         }
 
         // ------------------------------------------------------------ uppdatering
-        // Hämtar den nya versionen till installationsmappen och kontrollerar den. Den gamla filen är orörd.
+        // Mappen som den nya versionen hämtas till: installationsmappen, eller en egen mapp om den är skyddad
+        public static string DownloadDir(string dir) { return NeedsAdmin(dir) ? Path.Combine(Log.Dir, "update") : dir; }
+
+        // Hämtar den nya versionen till mappen dir och kontrollerar den. Den gamla filen är orörd.
         public static void DownloadUpdate(UpdateCheck.Release r, string dir, Action<long, long> progress, CancellationToken ct)
         {
             string file = Path.Combine(dir, NewName);
             try
             {
+                Directory.CreateDirectory(dir);
                 ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
                 var req = (HttpWebRequest)WebRequest.Create(r.Url);
                 req.UserAgent = "TextSync/" + Program.Version; req.Timeout = 30000; req.ReadWriteTimeout = 60000;
@@ -265,8 +338,26 @@ namespace TextSync
 
         // Byter fil och startar den nya versionen. Returnerar när den har visat sitt fönster.
         // Kan den inte startas (t.ex. Smart App Control), eller kraschar den innan fönstret visas, läggs den gamla tillbaka.
-        public static void SwapAndStart(string dir)
+        // from = mappen som den nya filen hämtades till (DownloadDir), sha = dess kontrollsumma
+        public static void SwapAndStart(string dir, string from, string sha)
         {
+            if (!MainForm.SamePath(dir, from))
+            {
+                try
+                {
+                    var admin = new InstallHelper(Path.Combine(from, NewName), sha, dir, null);
+                    try { StartAndWait(dir, "--updated"); }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Den nya versionen kunde inte startas. Den gamla läggs tillbaka.", ex);
+                        admin.Undo();
+                        throw;
+                    }
+                    admin.Commit();
+                }
+                finally { Quiet(Path.Combine(from, NewName)); Undo(from); }
+                return;
+            }
             string old = Swap(dir);
             try { StartAndWait(dir, "--updated"); }
             catch (Exception ex)
@@ -313,7 +404,7 @@ namespace TextSync
                 CleanUp(d);
             });
         }
-        static void RemoveOld(string dir) { try { foreach (var f in Directory.GetFiles(dir, OldPattern)) Quiet(f); } catch { } }
+        internal static void RemoveOld(string dir) { try { foreach (var f in Directory.GetFiles(dir, OldPattern)) Quiet(f); } catch { } }
         static void Quiet(string f) { try { if (File.Exists(f)) File.Delete(f); } catch { } }
 
         // ------------------------------------------------------------ avinstallation
@@ -333,17 +424,27 @@ namespace TextSync
             using (var d = new UninstallDialog()) { if (d.ShowDialog() != DialogResult.OK) return; data = d.RemoveData; }
             while (OthersRunning(data))
                 if (MessageBox.Show("Text Sync är öppet. Stäng programmet och klicka sedan Försök igen.", "Text Sync", MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) != DialogResult.Retry) return;
+            bool admin = NeedsAdmin(dir);
+            // först av allt: svarar användaren nej till Windows är ingenting borttaget
+            if (admin) try { InstallHelper.RemoveAfterExit(); }
+                catch (Exception ex) { MessageBox.Show("Text Sync är inte borttaget. " + MainForm.Friendly(ex), "Text Sync", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             Log.Info("Avinstallerar från " + dir + (data ? ", även inställningar och verktyg" : ""));
             CleanUp(dir);
             Unregister();
             string kept = data ? RemoveData(Log.Dir) : "";
             MessageBox.Show("Text Sync är borttaget. Dina filmer och undertexter är orörda." + kept, "Text Sync", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            // ett program kan inte ta bort sin egen fil: kommandotolken gör det strax efter att vi har stängts.
-            // Mappen tas bort bara om den är tom (rmdir utan /s).
-            string exe = Path.Combine(dir, ExeName), old = Path.Combine(dir, OldPattern), half = Path.Combine(dir, NewName);
-            Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
-                "/d /c \"ping -n 3 127.0.0.1 >nul & del /q \"" + exe + "\" \"" + old + "\" \"" + half + "\" & rmdir \"" + dir + "\"\"")
-                { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() });
+            if (!admin) DeleteLater(dir, true);
+        }
+
+        // Ett program kan inte ta bort sin egen fil: kommandotolken gör det strax efter att vi har stängts.
+        // all = hela programmet, och mappen om den då är tom (rmdir utan /s). Annars bara den förra versionens fil.
+        internal static void DeleteLater(string dir, bool all)
+        {
+            string exe = Path.Combine(dir, ExeName), old = Path.Combine(dir, OldPattern), half = Path.Combine(dir, NewName), sys = Environment.SystemDirectory;
+            if (!all && Directory.GetFiles(dir, OldPattern).Length == 0) return;
+            Process.Start(new ProcessStartInfo(Path.Combine(sys, "cmd.exe"),
+                "/d /c \"" + Path.Combine(sys, "ping.exe") + " -n 3 127.0.0.1 >nul & del /q \"" + old + "\"" + (all ? " \"" + exe + "\" \"" + half + "\" & rmdir \"" + dir + "\"" : "") + "\"")
+                { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = sys }).Dispose();
         }
 
         // Tar bort inställningar, verktyg och sparade analyser. Kopior av undertexter som en gammal version skrev över (undo) är användarens

@@ -2,6 +2,20 @@
 
 Nyast först.
 
+## 2027-01-01 – 2.4.45: Programmet installeras i Program Files
+- **Område:** installation, säkerhet
+- **Önskemål (ägaren):** programmet ska installeras där Windows normalt lägger program, inte i något som ser ut som en temp-mapp. Ersätter standardmappen `%LOCALAPPDATA%\Programs\Text Sync` i 2.4.44 och att mappar som kräver administratör nekades.
+- **Beslut:**
+  - **Standardmappen är `C:\Program Files\Text Sync`.** En egen mapp går fortfarande att välja.
+  - **Windows frågar om lov en gång** vid installation, uppdatering och avinstallation. Det är priset för en skyddad mapp. Behörigheten på mappen luckras inte upp för att slippa frågan: då kunde andra program byta ut filen.
+  - **Bara filbytet görs med administratörsrätt** (`InstallHelper.cs`). Samma hjälpprocess väntar tills den nya versionen har startat, och städar eller ångrar sedan. Text Sync självt körs aldrig som administratör.
+  - **Kontrollsumman kontrolleras en gång till** av hjälpprocessen, i minnet, innan filen skrivs.
+  - **2.4.44 flyttas inte automatiskt.** Den uppdateras där den ligger. Installerar man med en nyare fil föreslås Program Files, och den gamla filen tas bort.
+  - **Raden i Windows lista gäller det egna kontot**, men filen är gemensam. En äldre fil nekas därför om mappen redan har en nyare version.
+- **Granskat** av en oberoende granskare: inget blockerande. Rättat: den gamla filen tas bort bara när den nya har startat, filer från ett annat konto, och ångring när hjälpprocessen misslyckas. Kvar: är en gammal version öppen när man flyttar från en skyddad mapp till en annan kan dess fil bli kvar.
+- **Provat av ägaren** med den färdiga filen: installation i Program Files och avinstallation. Ej provat: uppdatering med ett klick från Program Files, och en dator där administratören är ett annat konto.
+- **Test:** 384 av 384 kontroller (7 nya).
+
 ## 2027-01-01 – 2.4.44: Programmet går att installera och uppdaterar sig med ett klick
 - **Område:** installation, drift, säkerhet
 - **Önskemål (ägaren):** programmet ska gå att installera med valfri mapp och en föreslagen standard, och ett klick på uppdatera ska stänga programmet, installera och öppna den nya versionen. Ersätter beslutet i 2.4.26 att programmet inte byter ut sig självt.

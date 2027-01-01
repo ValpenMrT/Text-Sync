@@ -8,19 +8,27 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyProduct("Text Sync")]
 [assembly: System.Reflection.AssemblyDescription("Synka undertexter mot en referensundertext")]
 [assembly: System.Reflection.AssemblyCopyright("MIT-licens")]
-[assembly: System.Reflection.AssemblyVersion("2.4.44.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.4.44.0")]
+[assembly: System.Reflection.AssemblyVersion("2.4.45.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.4.45.0")]
 
 namespace TextSync
 {
     static class Program
     {
-        public const string Version = "2.4.44";
+        public const string Version = "2.4.45";
 
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
         [STAThread]
-        static void Main(string[] args)
+        static int Main(string[] args)
+        {
+            // startat med administratörsrätt av ett annat Text Sync, bara för att byta eller ta bort programfilen
+            if (args.Length > 1 && (args[0] == InstallHelper.PlaceArg || args[0] == InstallHelper.RemoveArg)) return InstallHelper.Run(args);
+            Start(args);
+            return 0;
+        }
+
+        static void Start(string[] args)
         {
             try { SetProcessDPIAware(); } catch { }
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);

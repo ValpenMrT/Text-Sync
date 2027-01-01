@@ -55,7 +55,8 @@ src/
   Claude.cs        Frivillig hjälp av Claude genom användarens egen Claude Code (claude -p): stora bokstäver och läsfel i bildtext. Hanterar aldrig inloggningen
   UpdateCheck.cs   Hämtar vid start listan över releaser på GitHub: finns en nyare version visas bannern under rutorna för filerna i huvudfönstret,
                    med första raden av det som är nytt. Gör också texten till fönstret Nyheter (CleanNotes, NewsText). Hämtningen av en ny version ligger i Installer.cs
-  Installer.cs     Installation för den inloggade användaren, uppdatering på plats (hämta, kontrollera, byt fil, starta om, ångra vid fel) och avinstallation
+  Installer.cs     Installation i C:\Program Files, uppdatering på plats (hämta, kontrollera, byt fil, starta om, ångra vid fel) och avinstallation
+  InstallHelper.cs Den del av installationen som kräver administratör: byter eller tar bort programfilen i en skyddad mapp
   InstallDialog.cs Fönstren Installera (välj mapp) och Avinstallera
   NewsDialog.cs    Fönstret Nyheter: vad som är ändrat i varje version, den nyaste först (länken Nyheter bredvid Hjälp, och Vad är nytt? i bannern)
   Log.cs           Loggfil i %LOCALAPPDATA%\TextSync\log.txt

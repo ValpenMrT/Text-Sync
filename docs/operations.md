@@ -49,7 +49,7 @@ Projektet ligger på https://github.com/ValpenMrT/Text-Sync. Varje push till `ma
 1. `build.ps1 -Test` bygger programmet och kör testerna. Misslyckas en kontroll släpps inget.
 2. Versionen läses ur `Program.Version`. Finns taggen `v<version>` inte redan skapas den, och `TextSync-<version>.exe` läggs upp som en release med namnet "Text Sync <version>". Texten i releasen är en rad om Windows-varningen och sedan commit-meddelandet. **Commit-meddelandet visas för användarna** i programmets fönster Nyheter och i raden om ny version (`UpdateCheck.CleanNotes` tar bort inledningen, versionsnumret och raden Co-Authored-By). Skriv det därför så att en användare förstår vad som är nytt.
 
-**Installerade program hämtar releasen själva.** En push når alltså användarna med ett klick, utan att de ser någon Windows-varning. Filen i releasen måste heta `TextSync-<version>.exe`, och versionen i filen måste vara taggens, annars nekar programmet uppdateringen (`Installer.Verify`). Går en version sönder: släpp en ny med högre versionsnummer. Ett installerat program går inte tillbaka till en äldre version av sig självt.
+**Installerade program hämtar releasen själva.** En push når alltså användarna med ett klick. Ligger programmet i `C:\Program Files` frågar Windows om lov (Okänd utgivare), men SmartScreen-varningen visas inte. Filen i releasen måste heta `TextSync-<version>.exe`, och versionen i filen måste vara taggens, annars nekar programmet uppdateringen (`Installer.Verify`). Går en version sönder: släpp en ny med högre versionsnummer. Ett installerat program går inte tillbaka till en äldre version av sig självt.
 
 Att tänka på:
 - Pushas flera commits på en gång släpps bara den senaste versionen.

@@ -9,7 +9,7 @@ Text Sync får en undertext som inte går i takt med filmen, till exempel en sve
 - Står det att "Smart App Control" blockerade programmet: då går det tyvärr inte att köra på den datorn, eftersom programmet inte är signerat.
 
 ### Så här gör du
-1. Starta Text Sync-programmet. Första gången frågar det om det ska installeras: klicka **Installera**, så kan det sedan uppdatera sig med ett klick. Dra in filmen och den svenska SRT-filen i fönstret.
+1. Starta Text Sync-programmet. Första gången frågar det om det ska installeras: klicka **Installera** och svara **Ja** när Windows frågar, så kan det sedan uppdatera sig med ett klick. Dra in filmen och den svenska SRT-filen i fönstret.
 2. Klicka **Synka**. Står det **✔ Bra** ovanför listan gick det bra. Titta ändå på några rader: den engelska texten bredvid ska betyda samma sak som den svenska. Klicka på **▶** på en rad för att se och höra stället i filmen.
 3. Klicka **Spara SRT…**. Filen sparas som `Filmnamn.sv.srt` bredvid filmen, så hittar VLC, Plex och Kodi den automatiskt.
 

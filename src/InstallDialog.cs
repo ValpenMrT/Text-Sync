@@ -15,7 +15,7 @@ namespace TextSync
         public InstallDialog(bool atStart)
         {
             string have = Installer.InstalledDir, ver = Installer.InstalledVersion;
-            bool update = have != null, same = update && !UpdateCheck.IsNewer(Program.Version, ver);
+            bool move = Installer.IsOldDefault(have), update = have != null, same = update && !UpdateCheck.IsNewer(Program.Version, ver);
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
             Text = "Text Sync " + Program.Version; Font = new Font("Segoe UI", 9.5F);
@@ -29,11 +29,11 @@ namespace TextSync
             Action<Control> row = c => { t.Controls.Add(c); t.SetColumnSpan(c, 2); };
             row(new Label { Text = same ? "Installera om Text Sync" : update ? "Uppdatera Text Sync" : "Installera Text Sync", AutoSize = true, Font = new Font("Segoe UI Semibold", 13F), Margin = new Padding(0, 0, 0, 6) });
             row(new Label { AutoSize = true, MaximumSize = new Size(520, 0), Margin = new Padding(0, 0, 0, 12), UseMnemonic = false,
-                Text = same ? "Version " + ver + " är redan installerad. Den installeras om, och inställningarna följer med."
-                              : update ? "Version " + ver + " är installerad. Den byts mot " + Program.Version + ". Inställningarna följer med."
+                Text = same ? "Version " + ver + " är redan installerad. Den installeras om" + (move ? " i Windows vanliga programmapp" : "") + ", och inställningarna följer med."
+                              : update ? "Version " + ver + " är installerad. Den byts mot " + Program.Version + (move ? " och flyttas till Windows vanliga programmapp" : "") + ". Inställningarna följer med."
                               : "Programmet hamnar i Startmenyn och kan sedan uppdatera sig med ett klick." });
             row(new Label { Text = "&Mapp:", AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
-            dirBox = new TextBox { Width = 410, Text = have ?? Installer.DefaultDir, Margin = new Padding(0, 3, 8, 0), AccessibleName = "Mapp att installera i" };
+            dirBox = new TextBox { Width = 410, Text = have == null || move ? Installer.DefaultDir : have, Margin = new Padding(0, 3, 8, 0), AccessibleName = "Mapp att installera i" };
             var browse = Btn("&Bläddra…", false); browse.Width = 100; browse.Margin = new Padding(0, 1, 0, 0);
             browse.Click += (s, e) =>
             {
@@ -44,6 +44,7 @@ namespace TextSync
             desk = new CheckBox { Text = "Genväg på &skrivbordet", AutoSize = true, Margin = new Padding(0, 10, 0, 0),
                 Checked = !update || File.Exists(Path.Combine(Installer.Desktop, "Text Sync.lnk")) };
             row(desk);
+            row(new Label { Text = "Frågar Windows om Text Sync får göra ändringar på datorn: svara Ja.", AutoSize = true, MaximumSize = new Size(520, 0), ForeColor = Theme.Muted, Margin = new Padding(0, 10, 0, 0) });
             err = new Label { AutoSize = true, MaximumSize = new Size(520, 0), ForeColor = Theme.Err, Margin = new Padding(0, 8, 0, 8), UseMnemonic = false };
             row(err);
 
@@ -73,6 +74,8 @@ namespace TextSync
             string dir = dirBox.Text.Trim().Trim('"');
             string fel = Installer.CheckDir(dir);
             if (fel != null) { err.Text = fel; dirBox.Focus(); return; }
+            string newer = Installer.NewerIn(dir);
+            if (newer != null) { err.Text = "I mappen finns redan en nyare version, " + newer + ". Starta den i stället, eller välj en annan mapp."; dirBox.Focus(); return; }
             Enabled = false; UseWaitCursor = true;
             try
             {

@@ -987,6 +987,40 @@ namespace TextSync
                         Installer.Install(src, d2, false); Installer.CleanUp(d2);
                         Check("Installation: byter man mapp tas den gamla programfilen och genvägen på skrivbordet bort",
                             Installer.InstalledDir == d2 && !File.Exists(exe) && !File.Exists(Path.Combine(ir, "skrivbord", "Text Sync.lnk")));
+                        // delen som körs med administratörsrätt, här i samma process och i en vanlig mapp
+                        {
+                            string d3 = Path.Combine(ir, "skyddad"), e3 = Path.Combine(d3, "TextSync.exe"), sum3 = InstallHelper.Sha(File.ReadAllBytes(src));
+                            Func<string, string, string, int> place = (sha3, prev3, answer) =>
+                            {
+                                string id = Guid.NewGuid().ToString("N"), nm = @"Local\TextSync_admin_" + id + "_";
+                                using (var r3 = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, nm + "ready"))
+                                using (var c3 = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, nm + "commit"))
+                                using (var u3 = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, nm + "undo"))
+                                {
+                                    if (answer != "") (answer == "undo" ? u3 : c3).Set();
+                                    int code = InstallHelper.Place(id, answer == "" ? "-1" : System.Diagnostics.Process.GetCurrentProcess().Id.ToString(), sha3, src, d3, prev3, 0);
+                                    return r3.WaitOne(0) ? code : code + 100;
+                                }
+                            };
+                            Check("Skyddad mapp: fel kontrollsumma nekas innan något skrivs", place(new string('0', 64), null, "commit") == 102 && !Directory.Exists(d3));
+                            Check("Skyddad mapp: ångras den första installationen är mappen borta", place(sum3, null, "undo") == 0 && !Directory.Exists(d3));
+                            Directory.CreateDirectory(d3); File.WriteAllText(e3, "gammal");
+                            Check("Skyddad mapp: startar inte den nya versionen läggs den gamla tillbaka", place(sum3, null, "undo") == 0 && File.ReadAllText(e3) == "gammal" && Directory.GetFiles(d3).Length == 1);
+                            string p3 = Path.Combine(ir, "forra"); Directory.CreateDirectory(p3); File.WriteAllText(Path.Combine(p3, "TextSync.exe"), "x");
+                            Check("Skyddad mapp: den nya filen är på plats, och den gamla och den förra mappen är borta",
+                                place(sum3, p3, "commit") == 0 && File.ReadAllText(e3) == "v3" && Directory.GetFiles(d3).Length == 1 && !Directory.Exists(p3));
+                            Check("Skyddad mapp: försvinner programmet utan besked är den gamla filen kvar", place(sum3, null, "") == 0 && Directory.GetFiles(d3, "TextSync.old*.exe").Length == 1);
+                            File.WriteAllText(e3, "annat konto"); string kk = Installer.RegKey; Installer.RegKey += "_b";
+                            try
+                            {
+                                var s3 = Installer.Install(src, d3, false); Installer.UndoInstall(s3);
+                                Check("Installation: en fil från ett annat konto läggs tillbaka om den nya inte startar", s3.Restored && File.ReadAllText(e3) == "annat konto");
+                            }
+                            finally { try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(Installer.RegKey, false); } catch { } Installer.RegKey = kk; }
+                            bool bad3 = false; try { Installer.FullDir(@"C:\a%b"); } catch (ArgumentException) { bad3 = true; }
+                            Check("Installation: den föreslagna mappen ligger i Program Files och godkänns", bad3 && Installer.CheckDir(Installer.DefaultDir) == null &&
+                                MainForm.SamePath(Path.GetDirectoryName(Installer.DefaultDir), Environment.GetEnvironmentVariable("ProgramFiles")));
+                        }
                         Installer.Unregister();
                         Check("Avinstallation: genvägen och raden i Windows lista försvinner", Installer.InstalledDir == null && !File.Exists(Path.Combine(ir, "start", "Text Sync.lnk")));
                         var wrong = new UpdateCheck.Release { Version = "9.9", Sha256 = new string('0', 64) };
