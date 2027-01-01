@@ -56,7 +56,7 @@ Nyast först.
   - **Knappen Originaltext…** väljer en fil för ett avsnitt, eller ingen. Ett eget val gäller alltid, även om filmen har egen text.
   - **Går den inte att använda** (fel språk, inget ljud) synkas avsnittet som om den inte fanns. Det står på raden och under listan.
   - Samma kedja som i huvudfönstret (`TextCheck.AlignFilm`), så att **Öppna i huvudfönstret** visar samma resultat.
-- **Provat i fönstret** med fyra avsnitt på 12 minuter ur 17 Again: engelsk text med fel tider (Bra, 120 av 120 svenska rader inom 0,3 s), ingen engelsk text (ljudet, Kontrollera och tips), text på fel språk (ljudet, och det stod på raden) och film med egen bildtext (den användes). Också egna val med knappens funktion och Öppna i huvudfönstret. Ej provat: menyn och filväljaren med musen, och en dator utan NVIDIA-kort.
+- **Provat i fönstret** med fyra avsnitt på 12 minuter ur 17 Again: engelsk text med fel tider (Bra, 120 av 120 svenska rader inom 0,3 s), ingen engelsk text (ljudet, Kontrollera och tips), text på fel språk (ljudet, och det stod på raden) och film med egen bildtext (den användes). Också egna val med knappens funktion och Öppna i huvudfönstret. Menyn i Originaltext… och filväljaren provades med riktiga musklick efter släppet: alla val fungerade. Ej provat: en dator utan NVIDIA-kort.
 - **Granskat** av en oberoende granskare: inget blockerande, åtta fynd som alla är rättade. Viktigast: språkkoder som `en-US` kändes inte igen, undertexten som synkas kunde bli sin egen referens, en text till en annan version av filmen gav sämre resultat än ljudet (nu används ljudet), och Öppna i huvudfönstret kunde ta med fel text.
 - **Test:** 356 av 356 kontroller (5 nya).
 
