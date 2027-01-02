@@ -2261,6 +2261,47 @@ namespace TextSync
                 Check("Hastighet: en känd bildfrekvens heter fortfarande bildfrekvens", SyncEngine.Sync(sref, Distort(soth, t => t * 23.976 / 25), new SyncOptions(), null).FpsText.Contains("fps"));
             }
 
+            // ---- Överlappningar: två rader syns samtidigt (Blacklist S01E19, 2027-01-02)
+            {
+                List<OverlapItem> f;
+                // de verkliga raderna i S01E19: 146 ms över nästa
+                var ov = new List<Cue> { new Cue(7441, 8733, "En gåva från Reddington.") { OrigStart = 100 }, new Cue(8586, 10295, "Ha det så trevligt.") { OrigStart = 1400 }, new Cue(12000, 14000, "Hej.") };
+                var fx = Overlaps.Run(ov, null, out f);
+                Check("Överlapp: raden slutar när nästa börjar, och inget annat ändras", f.Count == 1 && f[0].First == 0 && f[0].Second == 1 && f[0].Action == OverlapAction.Shorten && fx.Count == 3 && fx[0].Start == 7441 && fx[0].End == 8586 && fx[0].OrigStart == 100 && fx[1].Start == 8586 && fx[1].End == 10295 && ov[0].End == 8733);
+                Check("Överlapp: inget kvar efter rättningen", Overlaps.Find(fx).Count == 0);
+                Check("Överlapp: rader som möts exakt är ingen överlappning", Overlaps.Find(new List<Cue> { new Cue(0, 1000, "A"), new Cue(1000, 2000, "B") }).Count == 0);
+                Check("Överlapp: bara de valda ställena rättas", Overlaps.Run(ov, o => false, out f)[0].End == 8733 && f.Count == 1);
+                var dl = Overlaps.Run(new List<Cue> { new Cue(0, 2000, "En ganska lång replik här."), new Cue(1100, 4000, "Kort.") }, null, out f);
+                Check("Överlapp: nästa rad börjar lite senare när den första annars inte hinner läsas", f[0].Action == OverlapAction.Delay && dl[0].End == 1300 && dl[1].Start == 1300 && dl[1].End == 4000);
+                var mg = Overlaps.Run(new List<Cue> { new Cue(0, 2000, "Vad gör du?"), new Cue(0, 2500, "Inget.") }, null, out f);
+                Check("Överlapp: två korta rader på samma tid slås ihop", f[0].Action == OverlapAction.Merge && mg.Count == 1 && mg[0].End == 2500 && mg[0].Text == "- Vad gör du?\n- Inget.");
+                var hand = new List<Cue> { new Cue(0, 2000, "Första raden\nandra raden"), new Cue(0, 2500, "Tredje raden\nfjärde raden") };
+                var hd = Overlaps.Run(hand, null, out f);
+                Check("Överlapp: får raderna inte plats lämnas de orörda, för hand", f.Count == 1 && f[0].Action == OverlapAction.ByHand && hd.Count == 2 && hd[0].End == 2000 && hd[1].Start == 0);
+                Check("Överlapp: en lång rad som ligger över flera rader hittas vid varje rad", Overlaps.Run(new List<Cue> { new Cue(0, 9000, "Skylt"), new Cue(2000, 3000, "A"), new Cue(4000, 5000, "B") }, o => false, out f).Count == 3 && f.Count == 2 && f[1].First == 0 && f[1].Second == 2);
+                Check("Överlapp: rader före filmens början räknas inte", Overlaps.Find(new List<Cue> { new Cue(0, 900, "A"), new Cue(500, 1000, "B"), new Cue(2000, 3000, "C") }, 1000).Count == 0);
+                // Hel säsong: det som synken gjorde rättas, det som låg så i filen lämnas
+                var srcC = new List<Cue> { new Cue(0, 1000, "A"), new Cue(1050, 2000, "B"), new Cue(5000, 9000, "Skylt"), new Cue(6000, 8000, "Replik") };
+                var outC = srcC.Select(c => new Cue(c.Start, c.End, c.Text) { OrigStart = c.Start }).ToList(); outC[0].End = 1150;
+                int od, ol, oi; var sn = Overlaps.FixNew(outC, srcC, out od, out ol, out oi);
+                Check("Överlapp: Hel säsong rättar bara det som synken gjorde", od == 1 && ol == 0 && oi == 1 && sn[0].End == 1050 && sn[2].End == 9000);
+                // skylten låg så i filen, men synken lade replikerna under den över varandra
+                var srcS = new List<Cue> { new Cue(5000, 9000, "Skylt"), new Cue(6000, 7000, "B"), new Cue(7100, 8000, "C") };
+                var outS = srcS.Select(c => new Cue(c.Start, c.End, c.Text) { OrigStart = c.Start }).ToList(); outS[2].Start = 6900;
+                var ss = Overlaps.FixNew(outS, srcS, out od, out ol, out oi);
+                Check("Överlapp: två repliker under en skylt som lämnas rättas ändå", od == 1 && ol == 0 && oi == 2 && ss[0].End == 9000 && ss[1].End == 6900);
+                Check("Överlapp: en rad överst i bilden krockar inte med en längst ner", Overlaps.Find(new List<Cue> { new Cue(0, 3000, "{\\an8}SKYLT"), new Cue(1000, 2000, "Replik") }).Count == 0 && Overlaps.Find(new List<Cue> { new Cue(0, 3000, "{\\an8}SKYLT"), new Cue(1000, 2000, "{\\an8}Mer") }).Count == 1);
+                Check("Överlapp: en replik som börjar en bra bit senare slås inte ihop med raden före", Overlaps.Find(new List<Cue> { new Cue(0, 3000, "En fyrtio tecken lång replik står här nu."), new Cue(1200, 4000, "Kort.") })[0].Action == OverlapAction.ByHand);
+                var sm = new List<Cue> { new Cue(0, 2000, "Vad gör du?") { OrigStart = 0 }, new Cue(0, 2500, "Inget.") { OrigStart = 2100 } };
+                Check("Överlapp: Hel säsong slår inte ihop rader", Overlaps.FixNew(sm, new List<Cue> { new Cue(0, 2000, "Vad gör du?"), new Cue(2100, 4600, "Inget.") }, out od, out ol, out oi).Count == 2 && od == 0 && ol == 1);
+                Check("Överlapp: förslaget står i tipsrutan, med extra justering", Overlaps.Describe(Overlaps.Find(ov)[0], false, 1000).Contains("00:00:09,586") && Overlaps.Describe(Overlaps.Find(ov)[0], true, 0).Contains("raden före slutar"));
+                // efter en riktig synk: inget kan vara kvar utom det som måste rättas för hand
+                rnd = new Random(19);
+                var oref = MakeRef(43); var ores = SyncEngine.Sync(oref, Distort(MakeOther(oref), t => t + 2000 + (t > 900000 ? 4000 : 0)), new SyncOptions(), null).Output;
+                List<OverlapItem> f2; var ofix = Overlaps.Run(ores, null, out f2);
+                Check("Överlapp: efter en synk är bara det som kräver handen kvar, och raderna står i tidsordning", f2.Count > 0 && Overlaps.Find(ofix).All(o => o.Action == OverlapAction.ByHand) && Enumerable.Range(1, ofix.Count - 1).All(i => ofix[i].Start >= ofix[i - 1].Start) && ofix.All(c => c.End >= c.Start));
+            }
+
             // ---- Raden sist i filen: "Synkad med Text Sync <version>"
             {
                 var mk = new List<Cue> { new Cue(1000, 2000, "Hej"), new Cue(3000, 4000, "Hej då") };

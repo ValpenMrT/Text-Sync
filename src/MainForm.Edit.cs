@@ -163,6 +163,22 @@ namespace TextSync
                 "Synkade om " + idx.Count + " markerade rader: förskjutning per stycke " + string.Join(", ", shifts.Select(d => FmtOffset(d))) + (what != null ? ", radindelning: " + what : ""));
         }
 
+        // Rättar ställen där två rader syns samtidigt (länken ovanför listan och menyn). sel = bara ställen som berör de raderna, null = alla som synken gjorde.
+        // Ett steg att ångra. Reglerna ligger i Overlaps.
+        void FixOverlaps(List<int> sel)
+        {
+            if (busy || result == null) return;
+            int n = 0;
+            List<OverlapItem> found;
+            var list2 = Overlaps.Run(result.Output, o => { if (sel == null ? o.FromFile : !sel.Contains(o.First) && !sel.Contains(o.Second)) return false; n++; return true; }, out found, -(double)extraNum.Value, tgtCues);
+            if (n == 0) { SetStatus("Det finns inga överlappningar att rätta här.", false); return; }
+            string log = "Rättade överlappningar: " + n + " av " + found.Count + " (som mest " + Fmt(found.Max(o => o.Ms) / 1000, "0.00") + " s)";
+            Changed(list2, null, "", log);
+            // listan visade bara raderna som nu är rättade: visa alla igen, annars är den tom
+            if (overlaps.Count == 0 && viewCombo.SelectedIndex == ViewOverlap) viewCombo.SelectedIndex = ViewAll;
+            SetStatus("Rättade överlappningar på " + Overlaps.Places(n) + "." + (overlaps.Count > 0 ? " Kvar: " + Overlaps.Places(overlaps.Count) + " (märkta ≡)." : " Nu syns bara en rad åt gången.") + " Ctrl+Z ångrar.", false);
+        }
+
         void AddRow() { AddRow(null); }
 
         // at = grå referensrad att ta tiden från, annars hamnar raden efter den markerade

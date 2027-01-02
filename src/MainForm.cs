@@ -45,8 +45,8 @@ namespace TextSync
         int[] cueRow;                  // index i synced -> listrad
         Cue[] rowRef;                  // listrad -> referensraden som visas (eller null)
         // vilka rader listan visar: 0 = alla, 1 = dölj grå rader, 2 = bara röda rader och så vidare (sparas mellan körningar, så ett nytt val läggs sist)
-        const int ViewAll = 0, ViewNoGray = 1, ViewOnlyRed = 2, ViewProposals = 3, ViewFixed = 4, ViewMoved = 5, ViewOnlyGrey = 6, ViewWeak = 7;
-        ComboBox viewCombo; Button showAllBtn; Label viewInfo; LinkLabel acceptAllLink, meaningLink; CheckBox proposeCheck;
+        const int ViewAll = 0, ViewNoGray = 1, ViewOnlyRed = 2, ViewProposals = 3, ViewFixed = 4, ViewMoved = 5, ViewOnlyGrey = 6, ViewWeak = 7, ViewOverlap = 8;
+        ComboBox viewCombo; Button showAllBtn; Label viewInfo; LinkLabel acceptAllLink, meaningLink, overlapLink; CheckBox proposeCheck;
         int refOnlyTotal;              // antal grå referensrader, även de som är dolda
         // förslag på att slå ihop eller dela rader så att de följer referensens radindelning (blå rader)
         List<AlignProposal> proposals = new List<AlignProposal>();
@@ -54,6 +54,9 @@ namespace TextSync
         bool autoAccept = Tools.GetSetting("autoaccept", "0") == "1";
         bool proposeQuiet;             // rutan ovanför listan ställs om av programmet, inte av användaren
         int[] cueProp;                 // index i synced -> index i proposals, -1 = inget förslag
+        // ställen där två rader syns samtidigt, med förslag på rättning (Overlap.cs)
+        List<OverlapItem> overlaps = new List<OverlapItem>();
+        int[] cueOver;                 // index i synced -> index i overlaps, -1 = raden ligger inte över någon annan
         int[] rowProp;                 // listrad -> index i proposals för raden "→ blir" som visar hur förslaget blir, annars -1
         Font propFont;                 // kursiv stil för de raderna
         TextBox searchBox; Label searchInfo; LinkLabel searchPrev, searchNext;
@@ -64,7 +67,7 @@ namespace TextSync
         QualityResult quality; List<int> weakStops = new List<int>(); bool[] cueWeak;
         Label verdictLabel; LinkLabel prevWeakLink, nextWeakLink; TableLayoutPanel resBox;
         // resultatrutan: beskedet på en rad, siffrorna på nästa (chip*), varningar (notesLabel) och resten under Detaljer
-        Label summaryLabel, notesLabel, chipPct, chipRed, chipWeak, chipProp, chipGrey, chipFixed, chipSeg, chipHi, chipMeaning;
+        Label summaryLabel, notesLabel, chipPct, chipRed, chipWeak, chipProp, chipGrey, chipFixed, chipSeg, chipHi, chipMeaning, chipOver;
         FlowLayoutPanel chips; TableLayoutPanel detailsPanel; Panel detailsSep; Button detailsBtn;
         Label[] detailHead, detailBody;
         static readonly int[] DetailPct = { 36, 40, 24 };   // kolumnernas bredd under Detaljer
@@ -474,7 +477,7 @@ namespace TextSync
             vrow.Controls.Add(verdictLabel, 0, 0); vrow.Controls.Add(summaryLabel, 1, 0); vrow.Controls.Add(prevWeakLink, 2, 0); vrow.Controls.Add(nextWeakLink, 3, 0); vrow.Controls.Add(detailsBtn, 4, 0);
 
             chipPct = MakeChip(null, 80); chipRed = MakeChip(() => RedRow, 15); chipWeak = MakeChip(null, 0); chipProp = MakeChip(() => PropRow, 15); chipGrey = MakeChip(() => RefOnlyRow, 15);
-            chipFixed = MakeChip(null, 0); chipSeg = MakeChip(null, 0); chipHi = MakeChip(null, 0); chipMeaning = MakeChip(null, 0);
+            chipFixed = MakeChip(null, 0); chipSeg = MakeChip(null, 0); chipHi = MakeChip(null, 0); chipMeaning = MakeChip(null, 0); chipOver = MakeChip(null, 0);
             // stapeln framför procenttalet: röd under gränsen (95 %), annars grön
             chipPct.Paint += (s, e) =>
             {
@@ -486,9 +489,9 @@ namespace TextSync
             tips.SetToolTip(chipGrey, "Grå rader finns bara i referensen och sparas inte." + ChipTip);
             tips.SetToolTip(chipFixed, "Rader märkta ✎ rättades vid inläsningen. Håll muspekaren över raden för att se vad som stod i filen." + ChipTip);
             // ett klick på rutan visar bara de raderna i listan, som valet i Visa. Ett klick till visar alla rader igen.
-            ChipShows(chipRed, ViewOnlyRed); ChipShows(chipWeak, ViewWeak); ChipShows(chipProp, ViewProposals); ChipShows(chipGrey, ViewOnlyGrey); ChipShows(chipFixed, ViewFixed);
+            ChipShows(chipRed, ViewOnlyRed); ChipShows(chipWeak, ViewWeak); ChipShows(chipProp, ViewProposals); ChipShows(chipGrey, ViewOnlyGrey); ChipShows(chipFixed, ViewFixed); ChipShows(chipOver, ViewOverlap);
             chips = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, WrapContents = true, Margin = new Padding(10, 6, 10, 6) };
-            chips.Controls.AddRange(new Control[] { chipPct, chipRed, chipWeak, chipProp, chipGrey, chipFixed, chipSeg, chipHi, chipMeaning });
+            chips.Controls.AddRange(new Control[] { chipPct, chipRed, chipWeak, chipOver, chipProp, chipGrey, chipFixed, chipSeg, chipHi, chipMeaning });
             FitFlowHeight(chips);
             notesLabel = new Label { Anchor = AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false, ForeColor = Theme.Warn, Margin = new Padding(10, 0, 10, 6), Visible = false };
             FitLabelHeight(notesLabel);
@@ -650,13 +653,14 @@ namespace TextSync
             var miAdd = new ToolStripMenuItem("Lägg till rad…", null, (s, e) => AddRow()) { ShortcutKeyDisplayString = "Insert" };
             var miDel = new ToolStripMenuItem("Ta bort markerade rader", null, (s, e) => DeleteSelected()) { ShortcutKeyDisplayString = "Delete" };
             var miCaps = new ToolStripMenuItem("Rätta stora bokstäver", null, async (s, e) => await FixCaps(SelectedCues()));
+            var miOver = new ToolStripMenuItem("Rätta överlappningen", null, (s, e) => FixOverlaps(SelectedCues()));
             var miNext = new ToolStripMenuItem("Gå till nästa röda rad", null, (s, e) => NextUnmatched()) { ShortcutKeyDisplayString = "F3" };
             var miUndo = new ToolStripMenuItem("Ångra", null, (s, e) => UndoChange()) { ShortcutKeyDisplayString = "Ctrl+Z" };
             var miAccept = new ToolStripMenuItem("Godkänn förslaget", null, (s, e) => AcceptProposals(SelectedProposals()));
             var miReject = new ToolStripMenuItem("Avvisa förslaget", null, (s, e) => RejectProposals(SelectedProposals()));
             var miAcceptAll = new ToolStripMenuItem("Godkänn alla förslag", null, (s, e) => AcceptProposals(proposals));
             var propSep = new ToolStripSeparator();
-            menu.Items.AddRange(new ToolStripItem[] { miPlay, new ToolStripSeparator(), miEdit, miSplit, miAdd, miDel, miResync, miCaps, new ToolStripSeparator(), miNext, miUndo, propSep, miAccept, miReject, miAcceptAll });
+            menu.Items.AddRange(new ToolStripItem[] { miPlay, new ToolStripSeparator(), miEdit, miSplit, miAdd, miDel, miResync, miCaps, miOver, new ToolStripSeparator(), miNext, miUndo, propSep, miAccept, miReject, miAcceptAll });
             menu.Opening += (s, e) =>
             {
                 if (synced == null || busy) { e.Cancel = true; return; }
@@ -675,6 +679,10 @@ namespace TextSync
                 int nCaps = SelectedCues().Count(i => Casing.IsCaps(result.Output[i].Text));
                 miCaps.Visible = nCaps > 0;
                 miCaps.Text = "Rätta stora bokstäver" + (nCaps > 1 ? " på " + nCaps + " markerade rader" : " på markerad rad");
+                var selOver = SelectedCues();
+                int nOver = overlaps.Count(o => o.Action != OverlapAction.ByHand && (selOver.Contains(o.First) || selOver.Contains(o.Second)));
+                miOver.Visible = nOver > 0;
+                miOver.Text = nOver > 1 ? "Rätta " + nOver + " överlappningar" : "Rätta överlappningen";
                 miNext.Enabled = rowMatched != null && rowMatched.Any(m => !m);
                 miUndo.Enabled = undo.Count > 0;
                 int np = SelectedProposals().Count;
@@ -698,7 +706,8 @@ namespace TextSync
                 "Bara rättade rader (märkta ✎, ändrade vid inläsningen)",
                 "Bara rader som betydelsejämförelsen flyttar (märkta ⇄)",
                 "Bara grå rader (finns bara i referensen)",
-                "Bara rader att kontrollera (märkta ⚠)" });
+                "Bara rader att kontrollera (märkta ⚠)",
+                "Bara rader som överlappar varandra (märkta ≡)" });
             int view; if (!int.TryParse(Tools.GetSetting("view", "0"), out view) || view < 0 || view >= viewCombo.Items.Count) view = ViewAll;
             viewCombo.SelectedIndex = view;
             viewCombo.SelectedIndexChanged += (s, e) =>
@@ -729,6 +738,11 @@ namespace TextSync
             acceptAllLink = new HandLink { AutoSize = true, Margin = new Padding(0, 7, 0, 0), Visible = false, LinkColor = Accent };
             acceptAllLink.LinkClicked += (s, e) => AcceptProposals(proposals);
             vbar.Controls.Add(acceptAllLink);
+            // rättar alla ställen där två rader syns samtidigt (syns bara när det finns något att rätta)
+            overlapLink = new HandLink { AutoSize = true, Margin = new Padding(12, 7, 12, 0), Visible = false, LinkColor = Accent };
+            overlapLink.LinkClicked += (s, e) => FixOverlaps(null);
+            tips.SetToolTip(overlapLink, "Ändrar tiderna så att bara en text syns åt gången. Håll muspekaren över en rad märkt ≡ för att se förslaget. Ctrl+Z ångrar.");
+            vbar.Controls.Add(overlapLink);
             // växlar mellan den vanliga synken och synken med betydelsejämförelsen (syns bara när jämförelsen flyttade något)
             meaningLink = new HandLink { AutoSize = true, Margin = new Padding(12, 7, 16, 0), Visible = false, LinkColor = Accent };
             meaningLink.LinkClicked += (s, e) => SwitchMeaning();
@@ -1708,6 +1722,7 @@ namespace TextSync
                 "Med \"Godkänn förslag om radindelning automatiskt\" i Inställningar görs ändringarna direkt efter synken, också i Hel säsong (Ctrl+Z ångrar). " +
                 "Vill du dela en rad själv: högerklicka på den och välj Dela rad… (Ctrl+D), och klicka i texten där den ska delas. " +
                 "Ligger några rader fel: markera dem, högerklicka och välj Synka om markerade rader (Ctrl+R). De flyttas så att de passar referensen och delas som den. " +
+                "Syns två rader samtidigt på något ställe varnar programmet, och raderna är märkta ≡. Håll muspekaren över raden för att se förslaget, och klicka Rätta överlappningar ovanför listan för att rätta alla (Ctrl+Z ångrar). I Hel säsong rättas de automatiskt. " +
                 "Visa ovanför listan döljer grå rader eller visar bara röda eller blå. Ett klick på en färgad ruta i resultatet (t.ex. \"2 röda rader\" eller \"⚠ 14 rader att kontrollera\") gör samma sak. Knappen Visa alla rader visar hela listan igen. Sök (Ctrl+F) letar i texten, Enter hoppar till nästa träff.\n\n" +
                 "Verktygen för synk mot ljudet (0,6–1,4 GB) och för betydelsejämförelsen (0,5 GB) ligger i mappen tools i " + Log.Dir + ". Mappen kan tas bort när Text Sync är stängt, och verktygen hämtas igen vid behov.\n\n" +
                 "Nyheter (bredvid Hjälp) visar vad som är nytt i varje version. Är programmet installerat (länken Installera…) räcker det att klicka Uppdatera nu när det finns en ny version, och svara Ja om Windows frågar. Ta bort programmet i Windows Inställningar → Appar.\n\n" +

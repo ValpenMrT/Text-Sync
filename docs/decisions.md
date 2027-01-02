@@ -2,6 +2,20 @@
 
 Nyast först.
 
+## 2027-01-02 – 2.4.47: Varning, förslag och rättning när två rader syns samtidigt
+- **Område:** resultatet, redigering, Hel säsong
+- **Önskemål (ägaren):** Blacklist S01E19 blev bra synkad, men text överlappade på några ställen. Programmet ska varna, föreslå och kunna rätta det automatiskt.
+- **Orsak:** filerna hade inga överlappningar, synken gjorde dem. Finjusteringen per rad får lägga en rad upp till 0,1 s in i grannen, och avsnitten justeras sedan med högst 0,06 s var.
+- **Beslut:**
+  - **Varningen syns alltid under resultatet**, raderna är märkta ≡, och förslaget står i tipsrutan. Länken **Rätta överlappningar** rättar allt som synken orsakade i ett steg som Ctrl+Z ångrar.
+  - **Regler** (`Overlap.cs`): den första raden slutar när nästa börjar. Hinner den inte läsas då (20 tecken per sekund, minst 0,5 s) börjar nästa rad högst 0,3 s senare. Annars slås raderna ihop, med replikstreck, om de börjar inom 0,5 s från varandra och får plats på två rader. Annars rättas inget, och varningen säger att det behöver göras för hand.
+  - **Överlappningar som fanns i filen från början lämnas** (t.ex. en skylt under en replik). De visas, och går att rätta med högerklick. Rader på olika plats i bilden (`{\an8}`) räknas inte.
+  - **Hel säsong rättar tiderna automatiskt**, eftersom ingen ser resultatet innan det sparas. Rader slås inte ihop där.
+  - **Synkmotorn är inte ändrad.** Raderna ligger där de passar bäst, och bara sluttiden behövde rättas.
+- **Mätt, S01E19** mot den engelska texten som den är: 4 överlappningar efter synken, 6 med betydelsejämförelsen, som mest 0,15 s. Inga kvar efter rättningen. Med originaltexten synkad mot filmens ljud: 1 respektive 3, som mest 0,1 s.
+- **Provat** i det riktiga fönstret inifrån samma process: varning, förslag, rättning och ångra. Ej provat: riktiga klick, högerklicksmenyn och en riktig säsong.
+- **Granskat** av en oberoende granskare: inget blockerande. Rättat efter granskningen: skyltar som låg så i filen, överlappningar under en lång rad, rader överst i bilden, och när rader slås ihop.
+- **Test:** 415 av 415 kontroller (16 nya).
 ## 2027-01-02 – 2.4.46: Texter i en annan hastighet, och en rad sist i filen med versionen
 - **Område:** synkmotorn, spara
 - **Fel (ägaren):** Blacklist S01E17 (4K, utan textspår) gick inte i takt på flera ställen. Den svenska texten synkades med en separat engelsk SRT som hjälp (HDTV-LOL).

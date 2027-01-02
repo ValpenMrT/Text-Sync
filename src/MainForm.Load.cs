@@ -305,6 +305,8 @@ namespace TextSync
             if (viewInfo != null) viewInfo.Text = "";
             if (acceptAllLink != null) acceptAllLink.Visible = false;
             if (meaningLink != null) meaningLink.Visible = false;
+            overlaps = new List<OverlapItem>(); cueOver = null;
+            if (overlapLink != null) overlapLink.Visible = false;
             if (resBox != null) resBox.Visible = false;
             StopPlay();
             quality = null; weakStops = new List<int>(); cueWeak = null; hiInfo = null; hiUndoDepth = 0;

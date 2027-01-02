@@ -273,9 +273,15 @@ namespace TextSync
             }
             int stripped;
             if (o.StripFormatting) output = Markup.StripAll(output, out stripped);
+            // rader som synken lade ovanpå varandra rättas, eftersom ingen ser resultatet innan det sparas
+            int overDone, overLeft, overFile;
+            output = Overlaps.FixNew(output, tgt, out overDone, out overLeft, out overFile);
+            if (overDone > 0) notes.Add("Två rader syntes samtidigt på " + Overlaps.Places(overDone) + ". Det rättades automatiskt.");
+            if (overLeft > 0) notes.Add("Två rader syns samtidigt på " + Overlaps.Places(overLeft) + ". Öppna avsnittet i huvudfönstret och synka där för att rätta det.");
+            if (overFile > 0) notes.Add("På " + Overlaps.Places(overFile) + " syntes två rader samtidigt redan i filen. De är inte ändrade.");
             var q = Quality.Assess(refc, output, r, refIsText);
             notes.AddRange(r.Notes);
-            Log.Info("Säsong " + it.Title + ": ref=" + it.RefPath + " (" + how + "), mål=" + it.TargetPath + ", " + r.Method + ", " + q.LogText() + (r.Meaning != null ? ", betydelse: " + r.Meaning.LogText() : "") + (lineWork != null ? ", radindelning: " + lineWork : ""));
+            Log.Info("Säsong " + it.Title + ": ref=" + it.RefPath + " (" + how + "), mål=" + it.TargetPath + ", " + r.Method + ", " + q.LogText() + (r.Meaning != null ? ", betydelse: " + r.Meaning.LogText() : "") + (lineWork != null ? ", radindelning: " + lineWork : "") + (overDone + overLeft > 0 ? ", överlappningar: " + overDone + " rättade, " + overLeft + " kvar" : ""));
 
             var res = new EpisodeOutcome { OrigUsed = origUsed };
             var detail = new List<string>();

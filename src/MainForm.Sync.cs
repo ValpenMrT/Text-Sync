@@ -359,6 +359,10 @@ namespace TextSync
             chipWeak.Visible = weakRows > 0;
             chipWeak.Text = "⚠ " + (weakRows == 1 ? "1 rad" : weakRows + " rader") + " att kontrollera";
             tips.SetToolTip(chipWeak, "Rader märkta ⚠ ligger på ställen där få rader " + (refIsText ? "börjar samtidigt som referensen." : "ligger på tal i ljudet.") + ChipTip);
+            int overFile = overlaps.Count(o => o.FromFile), overAuto = overlaps.Count(o => o.Action != OverlapAction.ByHand && !o.FromFile), overHand = overlaps.Count - overFile - overAuto;
+            chipOver.Visible = overlaps.Count > 0;
+            chipOver.Text = "≡ " + (overlaps.Count == 1 ? "1 överlappning" : overlaps.Count + " överlappningar");
+            tips.SetToolTip(chipOver, "Rader märkta ≡ syns samtidigt som en annan rad. Håll muspekaren över raden för att se förslaget." + ChipTip);
             chipProp.Visible = proposals.Count > 0;
             chipProp.Text = proposals.Count + " förslag";
             chipGrey.Visible = refOnlyTotal > 0;
@@ -395,9 +399,16 @@ namespace TextSync
             foreach (Control c in chips.Controls) c.ForeColor = Theme.Fg;
 
             // ---- varningar: syns alltid
-            notesLabel.Text = string.Join("\n", r.Notes.Select(x => "⚠  " + x));
+            var warnings = new List<string>(r.Notes);
+            if (overAuto + overHand > 0)
+                warnings.Add("Två rader syns samtidigt på " + Overlaps.Places(overAuto + overHand) + " (märkta ≡ i listan)." +
+                    (overAuto > 0 ? " Förslag: klicka Rätta överlappningar ovanför listan, så ändras tiderna så att bara en text syns åt gången." : "") +
+                    (overHand > 0 ? " " + (overAuto > 0 ? Overlaps.Places(overHand) + " behöver du rätta själv" : "De behöver rättas för hand") + ": dubbelklicka på raden." : ""));
+            if (overFile > 0)
+                warnings.Add("På " + Overlaps.Places(overFile) + " syntes två rader samtidigt redan i filen, till exempel en skylt under en replik (märkta ≡). De lämnas som de är. Vill du rätta dem: högerklicka på raden.");
+            notesLabel.Text = string.Join("\n", warnings.Select(x => "⚠  " + x));
             notesLabel.ForeColor = Theme.Warn;
-            notesLabel.Visible = r.Notes.Count > 0;
+            notesLabel.Visible = warnings.Count > 0;
 
             // ---- Detaljer, kolumn 1: så gjordes synken
             var d = new StringBuilder("Metod: " + r.Method + "\n");
@@ -426,6 +437,7 @@ namespace TextSync
             if (refOnlyTotal > 0) d.Append("Grå – finns bara i referensen och sparas inte" + (viewCombo.SelectedIndex == ViewAll || viewCombo.SelectedIndex == ViewOnlyGrey ? "" : viewCombo.SelectedIndex == ViewProposals ? " (de flesta dolda just nu, se Visa ovanför listan)" : " (dolda just nu, se Visa ovanför listan)") + ".\n");
             if (fixedRows > 0) d.Append("✎ – rättades vid inläsningen. Håll muspekaren över raden för att se vad som stod i filen, eller välj Bara rättade rader i Visa.\n");
             if (nMoved > 0) d.Append("⇄ – raden ligger olika i den vanliga synken och med betydelsejämförelsen. Håll muspekaren över raden för att se den andra tiden.\n");
+            if (overlaps.Count > 0) d.Append("≡ – raden syns samtidigt som en annan rad. Håll muspekaren över raden för att se förslaget.\n");
             if (weak && !sparse) d.Append("⚠ – svagt ställe: få rader " + (refIsText ? "börjar samtidigt som referensen" : "ligger på tal i ljudet") + ".\n");
             if (d.Length == 0) d.Append("Inga rader är märkta: " + (speech ? "alla ligger på tal i ljudet." : "alla har referenstext samtidigt."));
             detailBody[1].Text = d.ToString().TrimEnd();
@@ -517,6 +529,15 @@ namespace TextSync
                 for (int t = 0; t < proposals[k].Count; t++) cueProp[proposals[k].First + t] = k;
                 foreach (var r in proposals[k].Refs) propRefs.Add(r);
             }
+            // ställen där två rader syns samtidigt (result.Output och synced har samma rader i samma ordning)
+            overlaps = Overlaps.Find(result.Output, -(double)extraNum.Value, tgtCues);
+            cueOver = new int[synced.Count];
+            for (int i = 0; i < cueOver.Length; i++) cueOver[i] = -1;
+            // ligger raden över flera visas det synken gjorde hellre än det som låg så i filen
+            foreach (int k in Enumerable.Range(0, overlaps.Count).OrderByDescending(k => overlaps[k].FromFile).ThenByDescending(k => k)) { cueOver[overlaps[k].Second] = k; cueOver[overlaps[k].First] = k; }
+            int overFix = overlaps.Count(o => o.Action != OverlapAction.ByHand && !o.FromFile);
+            overlapLink.Visible = overFix > 0;
+            overlapLink.Text = "Rätta överlappningar (" + overFix + ")";
             acceptAllLink.Text = "Godkänn alla förslag (" + proposals.Count + ")";
             acceptAllLink.Visible = proposals.Count > 0;
             int movedRows = Meaning.MovedCount(result.Output);
@@ -561,8 +582,9 @@ namespace TextSync
                     bool alt = !double.IsNaN(c.MeaningAlt);
                     if (view == ViewMoved && !alt) continue;
                     if (view == ViewWeak && !cueWeak[i]) continue;
+                    if (view == ViewOverlap && cueOver[i] < 0) continue;
                     // förslagsrader märks med text också, inte bara med färg
-                    string mark = (cueWeak[i] ? "⚠ " : "") + (alt ? "⇄ " : "") + (c.Raw != null ? "✎ " : "") + (cueProp[i] < 0 ? "" : proposals[cueProp[i]].IsMove ? "Flytta?  " : proposals[cueProp[i]].IsMerge ? "Ihop?  " : "Dela?  ");
+                    string mark = (cueWeak[i] ? "⚠ " : "") + (cueOver[i] >= 0 ? "≡ " : "") + (alt ? "⇄ " : "") + (c.Raw != null ? "✎ " : "") + (cueProp[i] < 0 ? "" : proposals[cueProp[i]].IsMove ? "Flytta?  " : proposals[cueProp[i]].IsMerge ? "Ihop?  " : "Dela?  ");
                     var it = new ListViewItem(new[] { HC ? "▶" : "Spela rad " + (i + 1), mark + (i + 1),
                         double.IsNaN(c.OrigStart) ? "— (ny rad)" : Srt.FormatTime(c.OrigStart),
                         Srt.FormatTime(c.Start), Srt.FormatTime(c.End),
@@ -578,6 +600,8 @@ namespace TextSync
                         it.ForeColor = PropRow;
                         it.ToolTipText = proposals[cueProp[i]].Describe() + "\nHögerklicka för att godkänna eller avvisa.";
                     }
+                    if (cueOver[i] >= 0)
+                        it.ToolTipText = (string.IsNullOrEmpty(it.ToolTipText) ? "" : it.ToolTipText + "\n\n") + Overlaps.Describe(overlaps[cueOver[i]], overlaps[cueOver[i]].Second == i, (double)extraNum.Value);
                     // betydelsejämförelsen: visa radens tid i den andra varianten
                     if (alt)
                     {
@@ -617,6 +641,7 @@ namespace TextSync
             else if (view == ViewOnlyRed) viewInfo.Text = "Inga röda rader. Klicka Visa alla rader.";
             else if (view == ViewProposals && !proposeCheck.Checked && !autoAccept) viewInfo.Text = "Förslag är avstängda. Kryssa i rutan bredvid, eller klicka Visa alla rader.";
             else if (view == ViewWeak) viewInfo.Text = "Inga rader är märkta ⚠. Klicka Visa alla rader.";
+            else if (view == ViewOverlap) viewInfo.Text = "Inga rader överlappar varandra. Klicka Visa alla rader.";
             else if (view == ViewOnlyGrey) viewInfo.Text = "Inga rader finns bara i referensen. Klicka Visa alla rader.";
             else if (view == ViewFixed) viewInfo.Text = "Inga rader rättades vid inläsningen. Klicka Visa alla rader.";
             else if (view == ViewMoved) viewInfo.Text = (meaningCheck.Checked ? "Betydelsejämförelsen flyttade inga rader." : "Betydelsejämförelsen är avstängd i Inställningar.") + " Klicka Visa alla rader.";

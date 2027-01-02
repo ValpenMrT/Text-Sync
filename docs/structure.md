@@ -30,6 +30,7 @@ src/
   Align.cs         Förslag om att slå ihop (2↔1) eller dela (1↔2) rader efter referensens radindelning (dynamisk programmering på tider).
                    Också det som gör som förslagen säger (Apply), AcceptAll för inställningen "Godkänn förslag om radindelning automatiskt",
                    och Resync/LocalShift för "Synka om markerade rader" (ett stycke rader flyttas så att det passar referensen, sedan radindelning)
+  Overlap.cs       Rader som syns samtidigt: hittar dem, föreslår rättning (sluta tidigare, börja senare, slå ihop) och rättar. FixNew för Hel säsong
   Theme.cs         Ljust/mörkt läge: paletter, färgbyte på kontrollerna, mörka Windows-delar (rullister, rubriker, titelrad)
   Audio.cs         Ljudreferens: ffmpeg → 16 kHz mono WAV (mittkanal), taldetektering (A), Whisper (B), kombination (A+B), cache.
                    Också orden till text ur ljudet: Whisper (GetTextWords) eller Parakeet via sherpa-onnx (GetParakeetWords: ljudet i bitar om högst 20 s)
@@ -79,6 +80,7 @@ test/
   OrigSrtDiag.cs   Separat engelsk SRT (förstörd med flit) → ljud → svensk synk, mot facit
   OrigRunDiag.cs   Kör kedjan separat SRT → ljud (Whisper) → undertext mot riktiga filer, för en film utan textspår: avsnitt, rättningar,
                    Whispers ord och raderna i ett tidsfönster
+  OverlapDiag.cs   Visar rader som syns samtidigt efter varje steg i synken, för riktiga filer (med eller utan filmens ljud)
   PgsDiag.cs       Läser ett bildspår i en riktig film, .sup- eller .idx-fil, skriver tid och olästa bilder, och kan spara texten
   CaseDiag.cs      Gör om en vanlig text till versaler, rättar den och räknar rätta ord. Med "claude" sist prövas också Claude (räknas på prenumerationen)
   bin/             Byggda testprogram (skapas av build.ps1 -Test, inte i git)

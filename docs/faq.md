@@ -161,6 +161,14 @@ Ja. Klicka **Inställningar…** längst upp till höger och kryssa i **Ta bort 
 **Det står &amp;amp; eller andra konstiga koder i texten.**
 Det är tecken som har kodats för webben och blivit kvar i filen. Text Sync gör alltid om dem till riktiga tecken när filen läses in (&amp;amp; blir &, &amp;quot; blir "). Raden under filnamnet i ruta 2 säger hur många rader som rättades. Du behöver inte göra något.
 
+**Två texter syns samtidigt, den ena ovanpå den andra. Vad gör jag?**
+När en rad är kvar medan nästa visas varnar Text Sync efter synken: **Två rader syns samtidigt på … ställen**. Raderna är märkta **≡** i listan.
+- Håll muspekaren över en rad märkt ≡ för att se förslaget. Oftast slutar den första raden lite tidigare, precis när nästa börjar. Ibland börjar nästa rad lite senare, eller så slås två korta rader ihop till en, med replikstreck.
+- Klicka **Rätta överlappningar** ovanför listan för att rätta alla på en gång. **Ctrl+Z** ångrar. Vill du bara rätta ett ställe högerklickar du på raden och väljer **Rätta överlappningen**.
+- Går ett ställe inte att rätta säkert, till exempel två långa rader på exakt samma tid, säger varningen det. Dubbelklicka då på raden och ändra tiden eller texten själv.
+- Klicka på rutan **≡ … överlappningar** i resultatet för att bara se de raderna.
+- Låg raderna ovanpå varandra redan i din fil, till exempel en skylt under en replik, lämnar länken dem som de är. Vill du ändra dem högerklickar du på raden. En rad som visas överst i bilden räknas inte som överlappande med en längst ner.
+- I **Hel säsong** rättas tiderna automatiskt där synken orsakade det, och det står i tipsrutan på avsnittet. Rader slås aldrig ihop där.
 **Vad betyder ✎ framför radnumret?**
 Raden rättades när filen lästes in: kodade tecken gjordes om till riktiga tecken, trasig formatering lagades, eller koder från webbsidor och andra undertextformat (`<br>`, `<p>`, `\N`, `{\i1}`) gjordes om till radbrytningar och vanlig kursiv. Håll muspekaren över raden för att se vad som stod i filen. Välj **Bara rättade rader** i **Visa** ovanför listan för att se alla sådana rader. Rader där ingen text blev kvar, till exempel en rad med bara `<i></i>`, tas bort helt och sparas inte.
 
