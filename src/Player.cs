@@ -79,7 +79,7 @@ namespace TextSync
             ShowInTaskbar = false; MinimizeBox = false; StartPosition = FormStartPosition.Manual; KeyPreview = true;
 
             media = new WpfControls.MediaElement { LoadedBehavior = WpfControls.MediaState.Manual, UnloadedBehavior = WpfControls.MediaState.Manual, ScrubbingEnabled = true, Stretch = WpfMedia.Stretch.Uniform };
-            subs = new SubtitleView { IsHitTestVisible = false };
+            subs = new SubtitleView { IsHitTestVisible = false, Style = SubStyle.Own ? SubStyle.Current : SubStyle.Recommended };
             note = new WpfControls.TextBlock { Foreground = WpfMedia.Brushes.White, FontSize = 20, TextWrapping = Wpf.TextWrapping.Wrap, TextAlignment = Wpf.TextAlignment.Center,
                 HorizontalAlignment = Wpf.HorizontalAlignment.Center, VerticalAlignment = Wpf.VerticalAlignment.Center, Margin = new Wpf.Thickness(40), IsHitTestVisible = false };
             var grid = new WpfControls.Grid { Background = WpfMedia.Brushes.Black };
@@ -226,7 +226,7 @@ namespace TextSync
             for (int i = 1; i < 3; i++) textBtns[i].Enabled = hasOriginal;
             tips.SetToolTip(textBtns[0], "Visa texten du synkar (T växlar)");
             tips.SetToolTip(textBtns[1], "Visa texten som står under Referens i listan (T växlar)");
-            tips.SetToolTip(textBtns[2], "Originaltexten visas överst och den synkade texten längst ner (T växlar)");
+            tips.SetToolTip(textBtns[2], "Visar båda texterna samtidigt. Originaltexten är gul (T växlar)");
             // en avstängd knapp visar ingen tipsruta: förklaringen läggs på gruppen runt knapparna
             tips.SetToolTip(textBtns[0].Parent, why);
             SetMode(hasOriginal ? mode : PlayText.Synced);
@@ -302,10 +302,20 @@ namespace TextSync
 
         void ShowText()
         {
-            string bottom = "", top = "";
-            if (ready) { double p = PositionMs; Lines(mode, TextAt(synced, p), TextAt(original, p), out bottom, out top); }
-            subs.Set(bottom, top, mode == PlayText.Original);
+            string bottom = "", top = "", raised = "";
+            if (ready)
+            {
+                double p = PositionMs;
+                // rader med {\an8} i filen visas överst, som i andra spelare
+                Lines(mode, TextAt(synced.Where(c => !IsTop(c)).ToList(), p), TextAt(original, p), out bottom, out top);
+                if (mode != PlayText.Original) raised = TextAt(synced.Where(IsTop).ToList(), p);
+            }
+            subs.Set(bottom, top, raised, mode == PlayText.Original);
         }
+        static readonly Regex TopTag = new Regex(@"^\s*(?:<[^<>]*>)*\{\\an[789]\}");
+        public static bool IsTop(Cue c) { return TopTag.IsMatch(c.Text); }
+        // Ändrat i dialogen Textens utseende medan filmfönstret är öppet
+        public void SetStyle(SubStyle s) { subs.Style = s; }
 
         void ShowVolume()
         {
@@ -322,7 +332,7 @@ namespace TextSync
         void CloseClip()
         {
             ready = false; ended = false; SetPlaying(false);
-            subs.Set("", "", false);
+            subs.Set("", "", "", false);
             string old = clip; clip = null;
             media.Stop(); media.Close(); media.Source = null;
             if (old == null) return;
@@ -367,23 +377,27 @@ namespace TextSync
         }
     }
 
-    // Undertexten ovanpå bilden: vit med svart kant. Originaltexten är ljusgul, så att det syns vilken text som visas.
+    // Undertexten ovanpå bilden, med utseendet i Style (dialogen Textens utseende). Originaltexten är ljusgul, så att det syns vilken text som visas.
     class SubtitleView : Wpf.FrameworkElement
     {
-        string bottom = "", top = ""; bool bottomIsOriginal;
+        string bottom = "", top = "", raised = ""; bool bottomIsOriginal;
+        SubStyle style = SubStyle.Recommended;
+        public new SubStyle Style { get { return style; } set { style = value; InvalidateVisual(); } }
         static readonly WpfMedia.Brush Yellow = Freeze(new WpfMedia.SolidColorBrush(WpfMedia.Color.FromRgb(255, 236, 140)));
         static WpfMedia.Brush Freeze(WpfMedia.Brush b) { b.Freeze(); return b; }
 
-        public void Set(string bottomText, string topText, bool originalAtBottom)
+        // bottomText = den valda texten (på platsen i Style), topText = originaltexten när båda visas, raisedText = rader som filen själv lägger överst
+        public void Set(string bottomText, string topText, string raisedText, bool originalAtBottom)
         {
-            if (bottomText == bottom && topText == top && originalAtBottom == bottomIsOriginal) return;
-            bottom = bottomText; top = topText; bottomIsOriginal = originalAtBottom;
+            if (bottomText == bottom && topText == top && raisedText == raised && originalAtBottom == bottomIsOriginal) return;
+            bottom = bottomText; top = topText; raised = raisedText; bottomIsOriginal = originalAtBottom;
             InvalidateVisual();
         }
 
         // Tar bort taggarna och säger var texten är kursiv (start, längd)
         public static string Italics(string text, List<Tuple<int, int>> ranges)
         {
+            text = Regex.Replace(text, @"\{\\[^{}]*\}", "");   // koder som {\an8}
             var sb = new StringBuilder(); int from = -1, pos = 0;
             foreach (Match m in Regex.Matches(text, @"</?(i|b|u|s|font)\b[^>]*>", RegexOptions.IgnoreCase))
             {
@@ -398,26 +412,52 @@ namespace TextSync
 
         protected override void OnRender(WpfMedia.DrawingContext dc)
         {
-            Draw(dc, bottom, false, bottomIsOriginal ? Yellow : WpfMedia.Brushes.White);
-            Draw(dc, top, true, Yellow);
+            // står den valda texten överst läggs originaltexten längst ner, så att de inte hamnar på varandra
+            bool up = style.Align >= 7;
+            double used = Draw(dc, bottom, style.Align, bottomIsOriginal ? Yellow : null, 0);
+            double topUsed = Draw(dc, top, up ? 2 : 8, Yellow, 0);
+            Draw(dc, raised, 8, null, up ? used : topUsed);
         }
 
-        void Draw(WpfMedia.DrawingContext dc, string raw, bool atTop, WpfMedia.Brush fill)
+        // Ritar texten och returnerar höjden den tog. align som i SubStyle, fill = null ger färgen i Style, skip = plats som redan är upptagen vid kanten.
+        double Draw(WpfMedia.DrawingContext dc, string raw, int align, WpfMedia.Brush fill, double skip)
         {
-            if (string.IsNullOrEmpty(raw) || ActualWidth < 50 || ActualHeight < 50) return;
+            if (string.IsNullOrEmpty(raw) || ActualWidth < 50 || ActualHeight < 50) return 0;
             var it = new List<Tuple<int, int>>();
             string text = Italics(raw, it);
-            if (text.Trim().Length == 0) return;
-            double size = Math.Max(14, Math.Min(ActualHeight, ActualWidth * 9 / 16) * 0.058);
+            if (text.Trim().Length == 0) return 0;
+            if (fill == null) fill = Freeze(new WpfMedia.SolidColorBrush(WpfMedia.Color.FromRgb(style.Color.R, style.Color.G, style.Color.B)));
+            double unit = Math.Min(ActualHeight, ActualWidth * 9 / 16) / SubStyle.PlayH;   // en enhet i ASS
+            var face = new WpfMedia.Typeface(new WpfMedia.FontFamily(style.Font), style.Italic ? Wpf.FontStyles.Italic : Wpf.FontStyles.Normal, style.Bold ? Wpf.FontWeights.Bold : Wpf.FontWeights.Normal, Wpf.FontStretches.Normal);
+            // storleken i ASS är hela radens höjd, i WPF typsnittets fyrkant
+            WpfMedia.GlyphTypeface gt; double cell = face.TryGetGlyphTypeface(out gt) && gt.Height > 0.5 ? gt.Height : 1.15;
+            double size = Math.Max(9, SubStyle.BaseSize * style.Size / 100.0 * unit / cell);
 #pragma warning disable 618
-            var ft = new WpfMedia.FormattedText(text, CultureInfo.CurrentCulture, Wpf.FlowDirection.LeftToRight,
-                new WpfMedia.Typeface(new WpfMedia.FontFamily("Segoe UI"), Wpf.FontStyles.Normal, Wpf.FontWeights.SemiBold, Wpf.FontStretches.Normal), size, fill);
+            var ft = new WpfMedia.FormattedText(text, CultureInfo.CurrentCulture, Wpf.FlowDirection.LeftToRight, face, size, fill);
 #pragma warning restore 618
             foreach (var r in it) ft.SetFontStyle(Wpf.FontStyles.Italic, r.Item1, r.Item2);
-            ft.MaxTextWidth = ActualWidth * 0.9; ft.TextAlignment = Wpf.TextAlignment.Center;
-            var g = ft.BuildGeometry(new Wpf.Point(ActualWidth * 0.05, atTop ? ActualHeight * 0.04 : ActualHeight * 0.95 - ft.Height));
-            dc.DrawGeometry(null, new WpfMedia.Pen(WpfMedia.Brushes.Black, size * 0.16) { LineJoin = WpfMedia.PenLineJoin.Round }, g);
+            int col = (align - 1) % 3, row = (align - 1) / 3;
+            ft.MaxTextWidth = ActualWidth * 0.9;
+            ft.TextAlignment = col == 0 ? Wpf.TextAlignment.Left : col == 2 ? Wpf.TextAlignment.Right : Wpf.TextAlignment.Center;
+            double edge = ActualHeight * style.Margin / 100 + skip;
+            double y = row == 0 ? ActualHeight - edge - ft.Height : row == 2 ? edge : (ActualHeight - ft.Height) / 2;
+            var at = new Wpf.Point(ActualWidth * 0.05, Math.Max(0, Math.Min(ActualHeight - ft.Height, y)));
+            if (style.Edge == TextEdge.Box)
+            {
+                var box = ft.BuildHighlightGeometry(at);
+                if (box != null) dc.DrawGeometry(WpfMedia.Brushes.Black, new WpfMedia.Pen(WpfMedia.Brushes.Black, 16 * unit), box);
+                dc.DrawText(ft, at);
+                return ft.Height;
+            }
+            var g = ft.BuildGeometry(at);
+            if (style.Edge == TextEdge.Shadow)
+            {
+                var sh = g.Clone(); sh.Transform = new WpfMedia.TranslateTransform(4 * unit, 4 * unit);
+                dc.PushOpacity(0.5); dc.DrawGeometry(WpfMedia.Brushes.Black, new WpfMedia.Pen(WpfMedia.Brushes.Black, 8 * unit) { LineJoin = WpfMedia.PenLineJoin.Round }, sh); dc.Pop();
+            }
+            dc.DrawGeometry(null, new WpfMedia.Pen(WpfMedia.Brushes.Black, Math.Max(2, 8 * unit)) { LineJoin = WpfMedia.PenLineJoin.Round }, g);
             dc.DrawGeometry(fill, null, g);
+            return ft.Height;
         }
     }
 

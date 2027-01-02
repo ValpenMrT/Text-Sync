@@ -114,7 +114,7 @@ namespace TextSync
             // två val som sparas till nästa gång. Båda är av från början.
             mkvCheck = new CheckBox { Text = "Lägg in i MKV direkt vid synken (&kopia av filmen)", AutoSize = true, Margin = new Padding(0, 8, 24, 0), Checked = Tools.GetSetting("seasonmkv", "0") == "1" };
             mkvCheck.CheckedChanged += (s, e) => { Tools.SetSetting("seasonmkv", mkvCheck.Checked ? "1" : "0"); UpdateIntro(); };
-            tips.SetToolTip(mkvCheck, "Med kryss skapas MKV-kopian direkt när varje avsnitt har synkats, så att du slipper klicka Lägg in i MKV… efteråt.\nUtöver SRT-filen skapas Filmnamn (Text Sync).mkv bredvid varje film, med undertexten inlagd. Originalfilmen ändras inte.\nKopian är lika stor som filmen, så en säsong behöver mycket plats. Kräver gratisprogrammet MKVToolNix.");
+            tips.SetToolTip(mkvCheck, "Med kryss skapas MKV-kopian direkt när varje avsnitt har synkats, så att du slipper klicka Lägg in i MKV… efteråt.\nUtöver undertextfilen skapas Filmnamn (Text Sync).mkv bredvid varje film, med undertexten inlagd. Originalfilmen ändras inte.\nKopian är lika stor som filmen, så en säsong behöver mycket plats. Kräver gratisprogrammet MKVToolNix.");
             unsureCheck = new CheckBox { Text = "Spara även &osäkra avsnitt", AutoSize = true, Margin = new Padding(0, 8, 0, 0), Checked = Tools.GetSetting("seasonunsure", "0") == "1" };
             unsureCheck.CheckedChanged += (s, e) =>
             {
@@ -268,7 +268,7 @@ namespace TextSync
         void UpdateIntro()
         {
             intro.Text = "Dra in mappen med säsongens filmer och undertexter hit, eller klicka Lägg till mapp…. Programmet parar ihop dem efter avsnittsnumret i filnamnen (S04E01, 4x01). " +
-                "Kontrollera listan och klicka Synka alla. Varje undertext sparas som Filmnamn." + Options.Lang + ".srt bredvid sitt avsnitt, så att spelaren hittar den" +
+                "Kontrollera listan och klicka Synka alla. Varje undertext sparas som Filmnamn." + Options.Lang + SubStyle.Ext + " bredvid sitt avsnitt, så att spelaren hittar den" +
                 (mkvCheck != null && mkvCheck.Checked ? ", och läggs också in i en kopia av filmen (Filmnamn (Text Sync).mkv). " : ". ") +
                 (unsureCheck != null && unsureCheck.Checked ? "Osäkra avsnitt sparas också. " : "Osäkra avsnitt sparas inte. ") + "En fil som redan finns skrivs aldrig över. Allt går att ångra efteråt med Återställ….";
         }
@@ -354,7 +354,7 @@ namespace TextSync
             int noSub = rows.Count(r => r.Item.TargetPath == null);
             int noNumber = rows.Count(r => r.Item.TargetPath == null && r.Item.Id == null);
             int done = rows.Count(r => r.Out.State == EpisodeState.Done);
-            int overwrite = rows.Count(r => Pending(r) && File.Exists(r.Item.OutputPath(Options.Lang) ?? ""));
+            int overwrite = rows.Count(r => Pending(r) && r.Item.OutputPath(Options.Lang) != null && !MainForm.SamePath(r.Item.OutputPath(Options.Lang), r.Item.FreeOutputPath(Options.Lang)));
             int otherLang = files.Count(f => MainForm.IsSubFile(f) && MainForm.GuessLang(f) != null && MainForm.Norm(MainForm.GuessLang(f)) != want);
             var parts = new List<string>();
             if (done > 0) parts.Add((done == 1 ? "1 avsnitt är redan synkat" : done + " avsnitt är redan synkade") + " och synkas inte igen.");
@@ -471,7 +471,7 @@ namespace TextSync
                 string wanted = it.OutputPath(Options.Lang), outPath = it.FreeOutputPath(Options.Lang);
                 bool exists = wanted != null && !MainForm.SamePath(wanted, outPath);
                 text = it.Note != null ? "Väntar. " + it.Note : it.OrigPicked && it.OrigPath != null ? "Väntar – med originaltext" : exists ? "Väntar – sparas med nytt namn" : "Väntar";
-                tip = "Sparas som " + outPath + "." + (exists ? "\n" + Path.GetFileName(wanted) + " finns redan och skrivs inte över." : "");
+                tip = "Sparas som " + outPath + "." + (exists ? "\n" + Path.GetFileName(File.Exists(wanted) ? wanted : Path.ChangeExtension(wanted, SubStyle.OtherExt(wanted))) + " finns redan och skrivs inte över." : "");
                 if (it.OrigPicked && it.OrigPath != null) tip += "\nOriginaltext: " + Path.GetFileName(it.OrigPath) + ".";
                 else if (!it.OrigPicked && it.OrigCandidates.Count > 0 && UsedRef != SeasonRefMode.Speech && UsedRef != SeasonRefMode.Combined)
                     tip += "\nText på annat språk: " + string.Join(", ", it.OrigCandidates.Take(3).Select(c => Path.GetFileName(c))) + ". Den på filmens språk används om filmen saknar egen text.";
@@ -792,7 +792,7 @@ namespace TextSync
                 Options.MakeMkv = mkvCheck.Checked && films.Count > 0;
                 if (Options.MakeMkv)
                 {
-                    if (!HaveMkvMerge("Kryssa ur rutan \"Lägg in i MKV direkt vid synken\" om det räcker med SRT-filerna."))
+                    if (!HaveMkvMerge("Kryssa ur rutan \"Lägg in i MKV direkt vid synken\" om det räcker med undertextfilerna."))
                     {
                         endNote = "Avbrutet – MKVToolNix behövs för MKV-kopiorna. Installera det och klicka Synka alla igen, eller kryssa ur rutan.";
                         return;
@@ -807,7 +807,7 @@ namespace TextSync
                     catch { }   // t.ex. nätverkssökväg: kontrollen görs då bara per avsnitt
                     if (free >= 0 && free < need && !ConfirmDialog.Ask(this, MainForm.Caption,
                         "Kopiorna av filmerna behöver cirka " + MainForm.Fmt(need / 1073741824.0, "0.0") + " GB, men bara " + MainForm.Fmt(free / 1073741824.0, "0.0") + " GB är ledigt på " + drv + "\n\n" +
-                        "Alla avsnitt får sin SRT-fil. De avsnitt som inte får plats får ingen MKV-kopia, och det står då på raden.",
+                        "Alla avsnitt får sin undertextfil. De avsnitt som inte får plats får ingen MKV-kopia, och det står då på raden.",
                         "Fortsätt", "Avbryt")) { endNote = "Avbrutet."; return; }
                 }
                 // En omgång per mapp: en annan mapp (en annan säsong) blir en egen omgång, som återställs för sig
@@ -909,7 +909,7 @@ namespace TextSync
                     : "Det finns ingen sparad undertext att lägga in. Klicka Synka alla först.", false);
                 return;
             }
-            if (!HaveMkvMerge("Det räcker oftast med SRT-filerna.")) return;
+            if (!HaveMkvMerge("Det räcker oftast med undertextfilerna.")) return;
             long need = 0, free = -1; string drv = "";
             try
             {

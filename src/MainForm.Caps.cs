@@ -97,8 +97,8 @@ namespace TextSync
         {
             if (busy || tgtCues == null || string.IsNullOrEmpty(tgtLoadedPath)) return;
             string dir = Path.GetDirectoryName(tgtLoadedPath);
-            string def = FreePath(Path.Combine(dir, Path.GetFileNameWithoutExtension(tgtLoadedPath) + ".srt"), "rättad");
-            using (var d = new SaveFileDialog { Title = "Spara texten utan synk", Filter = "SRT-undertext (*.srt)|*.srt", FileName = Path.GetFileName(def), InitialDirectory = dir })
+            string def = FreePath(Path.Combine(dir, Path.GetFileNameWithoutExtension(tgtLoadedPath) + SubStyle.Ext), "rättad");
+            using (var d = new SaveFileDialog { Title = "Spara texten utan synk", Filter = SubStyle.SaveFilter, FileName = Path.GetFileName(def), InitialDirectory = dir })
             {
                 if (!AskNewFile(d)) return;
                 try

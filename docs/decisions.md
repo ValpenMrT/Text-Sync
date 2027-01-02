@@ -2,6 +2,22 @@
 
 Nyast först.
 
+## 2027-01-02 – 2.4.48: Textens utseende går att välja
+- **Område:** spara, filmfönstret, Hel säsong
+- **Önskemål (ägaren):** kunna ändra typsnitt, placering och stil, ha en rekommenderad standard och se vad texten som synkas använder.
+- **Beslut:**
+  - **Standard är fortfarande SRT, där spelaren bestämmer.** Texterna i mappen Testing är sådana: inget typsnitt, bara 24 kursiva rader. SRT fungerar på flest ställen.
+  - **Ett eget utseende sparas som ASS** (`SubStyle.cs`). Typsnitt och plats i en SRT följs av få spelare och kan visas som text på TV. Ersätter "det som sparas är alltid SRT" i 2.4.27, men bara när man väljer det. Dialogen säger att många TV-apparater inte visar ASS.
+  - **Rekommenderat utseende:** Arial, vit, svart kant, längst ner i mitten, 5 % från kanten. Arial finns i Windows och Mac.
+  - **Länken i ruta 2 visar filens utseende** och öppnar dialogen. För en ASS-fil går det att ta över den vanligaste stilen (Som i filen).
+  - **Ett val för allt:** Spara, Lägg in i MKV, filmfönstret och Hel säsong.
+  - **`Film.sv.srt` och `Film.sv.ass` räknas som samma namn** när programmet letar ett ledigt. Den nya får då "synkad" i namnet, så att Hel säsong inte tar fel fil.
+- **Granskat** av en oberoende granskare: inget blockerande. Rättat: namnen ovan, Lägg in i MKV… av en sparad ASS-fil, egen färg med tangentbordet, texter som sa SRT, och knappen för rekommenderat utseende byter inte format.
+- **Ej provat:** riktiga spelare och TV, riktiga klick, högkontrast.
+- **Test:** 434 av 434 kontroller (19 nya).
+- **Mätt:** förhandsvisningen jämförd med samma ASS-fil ritad av libass (ffmpeg), tre utseenden: samma radbrytning, plats och storlek på någon bildpunkt när.
+- **Också rättat:** filmfönstret visade koden `{\an8}` som text. Raden visas nu överst.
+
 ## 2027-01-02 – 2.4.47: Varning, förslag och rättning när två rader syns samtidigt
 - **Område:** resultatet, redigering, Hel säsong
 - **Önskemål (ägaren):** Blacklist S01E19 blev bra synkad, men text överlappade på några ställen. Programmet ska varna, föreslå och kunna rätta det automatiskt.

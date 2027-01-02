@@ -30,19 +30,19 @@ namespace TextSync
         string DefaultSrtPath(string lang)
         {
             if (mkvPath != null)
-                return Path.Combine(Path.GetDirectoryName(mkvPath), Path.GetFileNameWithoutExtension(mkvPath) + "." + lang + ".srt");
-            return Path.Combine(Path.GetDirectoryName(tgtLoadedPath), Path.GetFileNameWithoutExtension(tgtLoadedPath) + ".synkad.srt");
+                return Path.Combine(Path.GetDirectoryName(mkvPath), Path.GetFileNameWithoutExtension(mkvPath) + "." + lang + SubStyle.Ext);
+            return Path.Combine(Path.GetDirectoryName(tgtLoadedPath), Path.GetFileNameWithoutExtension(tgtLoadedPath) + ".synkad" + SubStyle.Ext);
         }
 
         // Skriv via temporär fil så att en krasch aldrig lämnar en halvskriven undertext
         // Texten kodas efter inställningen "SRT-filen sparas för" (Srt.SaveFormat). LastSaveNote säger efteråt om något särskilt hände,
         // t.ex. vilken teckentabell som valdes för en mycket gammal spelare och hur många tecken som byttes ut.
         public static string LastSaveNote = "";
-        static void WriteSafely(string path, string text)
+        static void WriteSafely(string path, List<Cue> cues)
         {
             string tmp = path + ".textsync-tmp";
             int cp, replaced;
-            byte[] bytes = Srt.Encode(text, Srt.SaveFormat, out cp, out replaced);
+            byte[] bytes = SubStyle.FileBytes(path, cues, out cp, out replaced);   // .ass = med eget utseende, annars SRT
             LastSaveNote = cp == 65001 ? "" : "  Sparad för mycket gamla spelare, " + Srt.CodepageName(cp) + "." +
                 (replaced > 0 ? "  " + replaced + (replaced == 1 ? " tecken som saknas där byttes" : " tecken som saknas där byttes") + " mot liknande (t.ex. ♪ mot #)." : "");
             if (cp != 65001) Log.Info("Sparad i Windows-" + cp + ", " + replaced + " tecken utbytta: " + path);
@@ -64,7 +64,7 @@ namespace TextSync
                 Directory.CreateDirectory(bdir);
                 if (!File.Exists(backup)) File.Copy(path, backup);
             }
-            WriteSafely(path, Srt.ToSrt(cues));
+            WriteSafely(path, cues);
             return backup;
         }
 
@@ -81,13 +81,15 @@ namespace TextSync
         }
 
         // Det önskade namnet om det är ledigt, annars det första lediga namnet med märket
+        // Film.sv.srt och Film.sv.ass räknas som samma namn: annars syns det inte vilken av dem som är den synkade.
+        static bool Taken(string p) { return File.Exists(p) || File.Exists(Path.ChangeExtension(p, SubStyle.OtherExt(p))); }
         public static string FreePath(string preferred, string tag)
         {
-            if (!File.Exists(preferred)) return preferred;
+            if (!Taken(preferred)) return preferred;
             for (int n = 1; n < 10000; n++)
             {
                 string p = TaggedPath(preferred, tag, n);
-                if (!File.Exists(p)) return p;
+                if (!Taken(p)) return p;
             }
             return TaggedPath(preferred, tag + "-" + Guid.NewGuid().ToString("N").Substring(0, 8), 1);
         }
@@ -95,7 +97,7 @@ namespace TextSync
         // Ett ledigt filnamn bredvid filmen för en text ur ljudet: Film.en.srt, annars Film.whisper.en.srt, Film.whisper2.en.srt …
         public static string FreeTextPath(string film, string lang)
         {
-            return FreePath(Path.Combine(Path.GetDirectoryName(film), Path.GetFileNameWithoutExtension(film) + "." + lang + ".srt"), "whisper");
+            return FreePath(Path.Combine(Path.GetDirectoryName(film), Path.GetFileNameWithoutExtension(film) + "." + lang + SubStyle.Ext), "whisper");
         }
 
         // Den gamla undertexten som ligger kvar bredvid den nya, och som spelaren därför också visar: filen med det önskade namnet
@@ -107,6 +109,9 @@ namespace TextSync
             {
                 string dir = Path.GetDirectoryName(Path.GetFullPath(saved));
                 if (!string.IsNullOrEmpty(wanted) && !SamePath(wanted, saved) && File.Exists(wanted) && SamePath(Path.GetDirectoryName(Path.GetFullPath(wanted)), dir)) return wanted;
+                // samma namn i det andra formatet (Film.sv.srt bredvid Film.sv.ass): spelaren visar båda
+                string twin = string.IsNullOrEmpty(wanted) ? null : Path.ChangeExtension(wanted, SubStyle.OtherExt(wanted));
+                if (twin != null && !SamePath(twin, saved) && File.Exists(twin) && SamePath(Path.GetDirectoryName(Path.GetFullPath(twin)), dir)) return twin;
                 if (!string.IsNullOrEmpty(target) && !string.IsNullOrEmpty(film) && !SamePath(target, saved) && File.Exists(target) &&
                     SamePath(Path.GetDirectoryName(Path.GetFullPath(target)), dir) && SamePath(Path.GetDirectoryName(Path.GetFullPath(film)), dir) &&
                     Path.GetFileName(target).StartsWith(Path.GetFileNameWithoutExtension(film) + ".", StringComparison.OrdinalIgnoreCase)) return target;
@@ -122,6 +127,8 @@ namespace TextSync
             while (true)
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return false;
+                // SRT vald i listan över filtyper, men namnet slutar fortfarande på .ass
+                if (SubStyle.Own && d.Filter == SubStyle.SaveFilter && d.FilterIndex == 2 && SubStyle.IsAss(d.FileName)) d.FileName = Path.ChangeExtension(d.FileName, ".srt");
                 if (!File.Exists(d.FileName)) return true;
                 MessageBox.Show(this, "Filen " + Path.GetFileName(d.FileName) + " finns redan.\n\nText Sync skriver aldrig över en fil. Välj ett annat namn.",
                     Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -137,7 +144,7 @@ namespace TextSync
             // Ingenting skrivs över (ägarens svar 2026-11-14): namnet som föreslås är ledigt, och väljer man en fil som finns får man välja ett annat namn.
             bool fromAudio = TargetFromAudio;
             string def = fromAudio ? FreeTextPath(mkvPath, lang) : FreePath(DefaultSrtPath(lang), "synkad");
-            using (var d = new SaveFileDialog { Title = fromAudio ? "Spara texten ur ljudet" : "Spara synkad undertext", Filter = "SRT-undertext (*.srt)|*.srt", FileName = Path.GetFileName(def), InitialDirectory = Path.GetDirectoryName(def) })
+            using (var d = new SaveFileDialog { Title = fromAudio ? "Spara texten ur ljudet" : "Spara synkad undertext", Filter = SubStyle.SaveFilter, FileName = Path.GetFileName(def), InitialDirectory = Path.GetDirectoryName(def) })
             {
                 if (!AskNewFile(d)) return;
                 string path = d.FileName;
@@ -220,7 +227,7 @@ namespace TextSync
             {
                 var a = MessageBox.Show(this,
                     "För att lägga in undertexten i själva MKV-filen behövs det kostnadsfria programmet MKVToolNix.\n\n" +
-                    "Vill du öppna nedladdningssidan?\n\n(Enklare alternativ: \"Spara SRT…\" bredvid filmen med samma namn – de flesta spelare hittar den då automatiskt.)",
+                    "Vill du öppna nedladdningssidan?\n\n(Enklare alternativ: \"" + SaveName + "\" bredvid filmen med samma namn – de flesta spelare hittar den då automatiskt.)",
                     Caption, MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                 if (a == DialogResult.Yes) { try { Process.Start("https://mkvtoolnix.download/downloads.html#windows"); } catch { } }
                 return;
@@ -270,13 +277,13 @@ namespace TextSync
                 if (drive.IsReady && drive.AvailableFreeSpace < need)
                 {
                     MessageBox.Show(this, "Det finns inte tillräckligt med plats på " + drive.Name + "\n\nBehövs: " + Gb(need) + "\nLedigt: " + Gb(drive.AvailableFreeSpace) +
-                        "\n\nVälj en annan disk, eller använd \"Spara SRT…\" som inte tar någon plats.", Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        "\n\nVälj en annan disk, eller använd \"" + SaveName + "\" som inte tar någon plats.", Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
             }
             catch { } // t.ex. nätverkssökväg – hoppa över kontrollen
 
-            muxTmp = Path.Combine(Path.GetTempPath(), "TextSync_" + Guid.NewGuid().ToString("N") + ".srt");
+            muxTmp = Path.Combine(Path.GetTempPath(), "TextSync_" + Guid.NewGuid().ToString("N") + SubStyle.Ext);
             muxPart = outPath + ".part";
             var args = new StringBuilder(BuildMuxArgs(srcTracks, src, muxPart, lang, muxTmp));
 
@@ -289,7 +296,7 @@ namespace TextSync
             bool cancelled = false;
             try
             {
-                Srt.Save(muxTmp, TargetFromAudio ? synced : Srt.WithMark(synced));
+                SubStyle.SaveTemp(muxTmp, TargetFromAudio ? synced : Srt.WithMark(synced));
                 string argStr = args.ToString();
                 Log.Info("mkvmerge " + argStr);
                 code = await Task.Run(() =>

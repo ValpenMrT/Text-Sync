@@ -338,7 +338,7 @@ namespace TextSync
                 else
                 {
                     var cues = PlayCues(synced, start, end);
-                    if (cues.Count > 0) { srtName = id + ".srt"; srtPath = Path.Combine(tmpDir, srtName); Srt.Save(srtPath, cues); }
+                    if (cues.Count > 0) { srtName = id + SubStyle.Ext; srtPath = Path.Combine(tmpDir, srtName); SubStyle.SaveTemp(srtPath, cues); }
                 }
                 string span = Srt.FormatTime(start).Substring(0, 8) + "–" + Srt.FormatTime(end).Substring(0, 8);
                 SetStatus("▶ Förbereder " + span + "…", true);

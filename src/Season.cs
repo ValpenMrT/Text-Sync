@@ -46,12 +46,12 @@ namespace TextSync
             {
                 lang = (lang ?? "").Trim();
                 if (lang.Length == 0) lang = "sv";
-                o = Path.Combine(Path.GetDirectoryName(RefPath) ?? "", Path.GetFileNameWithoutExtension(RefPath) + "." + lang + ".srt");
+                o = Path.Combine(Path.GetDirectoryName(RefPath) ?? "", Path.GetFileNameWithoutExtension(RefPath) + "." + lang + SubStyle.Ext);
             }
-            else o = Path.Combine(Path.GetDirectoryName(TargetPath) ?? "", Path.GetFileNameWithoutExtension(TargetPath) + ".synkad.srt");
+            else o = Path.Combine(Path.GetDirectoryName(TargetPath) ?? "", Path.GetFileNameWithoutExtension(TargetPath) + ".synkad" + SubStyle.Ext);
             // Regel 9: resultatet får aldrig bli samma fil som referensen
             while (MainForm.SamePath(o, RefPath))
-                o = Path.Combine(Path.GetDirectoryName(o) ?? "", Path.GetFileNameWithoutExtension(o) + ".synkad.srt");
+                o = Path.Combine(Path.GetDirectoryName(o) ?? "", Path.GetFileNameWithoutExtension(o) + ".synkad" + SubStyle.Ext);
             return o;
         }
 
@@ -71,11 +71,15 @@ namespace TextSync
             if (o == null) return res;
             try
             {
-                if (File.Exists(o)) res.Add(o);
-                for (int n = 1; n <= 50; n++)
+                // också det andra formatet: utseendet kan ha ändrats sedan avsnittet sparades
+                foreach (string q in new[] { o, Path.ChangeExtension(o, SubStyle.OtherExt(o)) })
                 {
-                    string p = MainForm.TaggedPath(o, "synkad", n);
-                    if (File.Exists(p) && !res.Contains(p, StringComparer.OrdinalIgnoreCase)) res.Add(p);
+                    if (File.Exists(q)) res.Add(q);
+                    for (int n = 1; n <= 50; n++)
+                    {
+                        string p = MainForm.TaggedPath(q, "synkad", n);
+                        if (File.Exists(p) && !res.Contains(p, StringComparer.OrdinalIgnoreCase)) res.Add(p);
+                    }
                 }
             }
             catch { }
@@ -320,7 +324,7 @@ namespace TextSync
         static string DirOf(string f) { try { return Path.GetDirectoryName(Path.GetFullPath(f)) ?? ""; } catch { return ""; } }
         static bool SameDir(string a, string b) { return string.Equals(DirOf(a), DirOf(b), StringComparison.OrdinalIgnoreCase); }
         // programmets egna synkade texter: Namn.synkad.srt, Namn.synkad2.srt, Film.synkad.sv.srt, Film.synkad3.sv.srt
-        static bool IsSynced(string f) { return System.Text.RegularExpressions.Regex.IsMatch(FileName(f), @"\.synkad\d*(\.[A-Za-z]{2,3})?\.srt$", System.Text.RegularExpressions.RegexOptions.IgnoreCase); }
+        static bool IsSynced(string f) { return System.Text.RegularExpressions.Regex.IsMatch(FileName(f), @"\.synkad\d*(\.[A-Za-z]{2,3})?\.(?:srt|ass)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase); }
 
         // Språkkoden i filnamnet, normaliserad ("swe" → "sv"), eller null. ".synkad" räknas inte som en del av namnet.
         internal static string LangOf(string f)

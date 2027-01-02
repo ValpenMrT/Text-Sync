@@ -119,7 +119,7 @@ namespace TextSync
         public static List<Cue> Parse(string text) { return Parse(text, false); }
 
         // ---- Andra undertextformat än SRT: ASS/SSA (Aegisub, fansubbar) och WebVTT (webben). De känns igen på innehållet,
-        // inte på filändelsen, och läses in som vanliga rader. Programmet sparar alltid SRT.
+        // inte på filändelsen, och läses in som vanliga rader. Programmet sparar SRT, eller ASS med ett eget utseende (SubStyle.cs).
         public static readonly string[] SubExtensions = { ".srt", ".ass", ".ssa", ".vtt" };
         public const string SubPatterns = "*.srt;*.ass;*.ssa;*.vtt";
         public const string OpenFilter = "Undertext (SRT, ASS, SSA, VTT)|" + SubPatterns + "|Alla filer (*.*)|*.*";
@@ -208,6 +208,7 @@ namespace TextSync
                 if (!seen.Add(st.ToString(CultureInfo.InvariantCulture) + "|" + en.ToString(CultureInfo.InvariantCulture) + "|" + t)) continue;
                 cues.Add(new Cue(st, en, t));
             }
+            cues.RemoveAll(IsMark);
             cues.Sort((a, b) => a.Start.CompareTo(b.Start));
             return cues;
         }

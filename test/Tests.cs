@@ -2316,6 +2316,51 @@ namespace TextSync
                 finally { File.Delete(mm); }
             }
 
+            // ---- Textens utseende: eget utseende sparas som ASS, annars SRT (SubStyle.cs)
+            {
+                var st = new SubStyle { Font = "Verdana", Size = 120, Bold = true, Color = System.Drawing.Color.FromArgb(255, 236, 140), Edge = TextEdge.Box, Align = 8, Margin = 10 };
+                Check("Utseende: inställningen går att spara och läsa", SubStyle.Parse(st.ToSetting()).Same(st) && SubStyle.Parse("").Same(SubStyle.Recommended) && SubStyle.Parse("Arial|x|0|0|FFFFFF|0|2|5").Same(SubStyle.Recommended));
+                Check("Utseende: orimliga värden begränsas", SubStyle.Parse("A,b|999|0|0|FFFFFF|7|12|90").ToSetting() == "Ab|200|0|0|FFFFFF|0|2|40");
+                var ac = new List<Cue> { new Cue(1000, 2500, "<i>Hej</i>, du\n- Två {rader}"), new Cue(3723456, 3724000, "{\\an8}<font color=\"#FF0000\">SKYLT</font>") };
+                string ass = st.ToAss(Srt.WithMark(ac));
+                Check("Utseende: ASS-filen har typsnitt, färg (blå-grön-röd), ruta och plats", ass.Contains("Style: Default,Verdana,79,&H008CECFF,") && ass.Contains(",-1,0,0,0,100,100,0,0,3,8,0,8,96,96,108,1"));
+                Check("Utseende: kursiv, radbrytning, klamrar, tid, färg och plats i raderna", ass.Contains("0:00:01.00,0:00:02.50,Default,,0,0,0,,{\\i1}Hej{\\i0}, du\\N- Två (rader)") && ass.Contains("1:02:03.46,1:02:04.00,Default,,0,0,0,,{\\an8}{\\c&H0000FF&}SKYLT{\\c}"));
+                Check("Utseende: efter </b> gäller en fet stil igen", st.AssLine("<b>a</b> b") == "{\\b1}a{\\b1} b" && SubStyle.Recommended.AssLine("<b>a</b> b") == "{\\b1}a{\\b0} b");
+                var assBack = Srt.Parse(ass);
+                Check("Utseende: ASS-filen går att läsa in igen, utan versionsraden", assBack.Count == 2 && assBack[0].Text == "<i>Hej</i>, du\n- Två (rader)" && assBack[1].Text == "{\\an8}SKYLT" && assBack[0].Start == 1000);
+                var info = StyleInfo.Read(ass);
+                Check("Utseende: samma utseende läses ur filen", info.Style != null && info.Style.Same(st));
+                info = StyleInfo.Read("[Script Info]\nPlayResY: 360\n[V4 Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, Bold, BorderStyle, Shadow, Alignment, MarginV\nStyle: Annan,Arial,20,255,0,1,0,2,10\nStyle: Main,Tahoma,22,65535,-1,1,2,6,18\n[Events]\nFormat: Marked, Start, End, Style, Text\nDialogue: Marked=0,0:00:01.00,0:00:02.00,Main,Hej\nDialogue: Marked=0,0:00:03.00,0:00:04.00,Main,Hej\nDialogue: Marked=0,0:00:05.00,0:00:06.00,Annan,Hej\n");
+                Check("Utseende: SSA med den vanligaste stilen, egna färgtal och platskoder", info.Style.ToSetting() == "Tahoma|100|1|0|FFFF00|1|8|5" && info.Text.Contains("1 stil till"));
+                info = StyleInfo.Read("1\n00:00:01,000 --> 00:00:02,000\n<i>Hej</i>\n\n2\n00:00:03,000 --> 00:00:04,000\n{\\an8}Hej\n");
+                Check("Utseende: en SRT har inget eget, men kursiv och plats räknas", info.Style == null && info.Text.Contains("Spelaren bestämmer") && info.Text.Contains("1 kursiv rad, 1 rad med egen plats"));
+                string sd = Path.Combine(Path.GetTempPath(), "TextSync_stil_" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(sd);
+                bool own0 = SubStyle.Own; var cur0 = SubStyle.Current; int fmt0 = Srt.SaveFormat;
+                try
+                {
+                    string film = Path.Combine(sd, "Show.S01E01.mkv"), srtOld = Path.Combine(sd, "Show.S01E01.sv.srt"), assNew = Path.Combine(sd, "Show.S01E01.sv.ass");
+                    var item = new SeasonItem { RefPath = film, TargetPath = srtOld, RefIsVideo = true };
+                    Check("Utseende: utan eget utseende sparas SRT som förut", !SubStyle.Own && item.OutputPath("sv") == srtOld && MainForm.FreeTextPath(film, "en").EndsWith(".en.srt"));
+                    SubStyle.Own = true; SubStyle.Current = st; Srt.SaveFormat = Srt.FormatLegacy;
+                    File.WriteAllText(srtOld, Srt.ToSrt(ac));
+                    MainForm.SaveWithBackup(assNew, srtOld, ac);
+                    byte[] ab = File.ReadAllBytes(assNew);
+                    Check("Utseende: .ass sparas med utseendet i UTF-8, och .srt som SRT", ab[0] == 0xEF && Encoding.UTF8.GetString(ab).Contains("Style: Default,Verdana") && Encoding.UTF8.GetString(ab).Contains("Två"));
+                    File.Delete(srtOld); Check("Utseende: samma namn i det andra formatet räknas som upptaget", MainForm.FreePath(srtOld, "synkad") == Path.Combine(sd, "Show.S01E01.synkad.sv.srt")); File.WriteAllText(srtOld, Srt.ToSrt(ac));
+                    Check("Utseende: knappens namn i meddelanden", MainForm.SaveName == "Spara ASS…");
+                    MainForm.SaveWithBackup(Path.Combine(sd, "x.srt"), srtOld, ac);
+                    Check("Utseende: väljer man SRT i dialogen Spara blir det en SRT", File.ReadAllText(Path.Combine(sd, "x.srt")).StartsWith("1\r\n00:00:01,000"));
+                    Check("Utseende: den gamla SRT-filen bredvid den nya ASS-filen nämns", MainForm.OldFileBeside(assNew, assNew, null, film) == srtOld);
+                    Check("Utseende: Hel säsong sparar ASS, skriver inte över, och hittar båda formaten", item.OutputPath("sv") == assNew && item.FreeOutputPath("sv") == Path.Combine(sd, "Show.S01E01.synkad.sv.ass") && item.SavedCandidates("sv").Count == 2);
+                    using (var d = new StyleDialog(true, st, info, "Hej"))
+                        Check("Utseende: dialogen visar och lämnar tillbaka samma val", d.Own && d.Style.Same(st));
+                    using (var d = new StyleDialog(false, new SubStyle { Font = "Finns Inte Alls" }, null, null))
+                        Check("Utseende: ett typsnitt som saknas på datorn behålls", !d.Own && d.Style.Font == "Finns Inte Alls");
+                }
+                finally { SubStyle.Own = own0; SubStyle.Current = cur0; Srt.SaveFormat = fmt0; Directory.Delete(sd, true); }
+                Check("Utseende: filmfönstret känner igen rader överst, och visar inte koden", PlayerForm.IsTop(ac[1]) && !PlayerForm.IsTop(ac[0]) && SubtitleView.Italics("{\\an8}Hej", new List<Tuple<int, int>>()) == "Hej");
+            }
+
             Console.WriteLine();
             if (muxSkipped) Console.WriteLine("OBS: testet av \"Lägg in i MKV\" hoppades över, eftersom mkvmerge (MKVToolNix) inte är installerat.");
             if (failed == 0) Console.WriteLine("RESULTAT: alla {0} kontroller gick igenom.", checks);

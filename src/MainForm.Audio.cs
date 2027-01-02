@@ -296,7 +296,7 @@ namespace TextSync
                 refCuesUsed = speech; refIsText = false; createdText = true;
                 unsaved = true; extraNum.Value = 0; timeline.Highlight = null;
                 RefreshPreview();
-                finalStatus = "Text skapad ur ljudet: " + subs.Count + " rader. Läs igenom och klicka Spara SRT….";
+                finalStatus = "Text skapad ur ljudet: " + subs.Count + " rader. Läs igenom och klicka " + SaveName + ".";
                 Log.Info("Text skapad ur ljudet med " + at.Engine + ": " + path + ", ljudspår " + ai + ", språk " + wl + ", " + subs.Count + " rader");
             }
             catch (OperationCanceledException) { finalStatus = "Avbrutet."; }

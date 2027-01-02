@@ -25,6 +25,9 @@ src/
   Timeline.cs      Tidslinjen under listan (TimelinePanel)
   SettingsDialog.cs Dialogen Inställningar: utseende, bildfrekvensfel, betydelsejämförelse, godkänn förslag automatiskt, text för hörselskadade, formatering.
                    Blir aldrig större än skärmen: inställningarna rullar och OK syns alltid (FitTo)
+  SubStyle.cs      Textens utseende (typsnitt, storlek, stil, färg, plats): inställningen, skrivning av ASS, och StyleInfo som läser vilket utseende en fil har.
+                   SubStyle.FileBytes väljer SRT eller ASS efter filändelsen
+  StyleDialog.cs   Dialogen Textens utseende med förhandsvisning (länken i ruta 2). Bilden ritas av SubtitleView i Player.cs, samma som i filmfönstret
   CueDialog.cs     Dialog för att ändra eller lägga till en rad (start, slut, text)
   SplitDialog.cs   Dialog för att dela en rad i två för hand: markören i texten visar var (Dela rad…, Ctrl+D). Reglerna ligger i Align.cs (SnapSplit, SplitAt, SplitTime)
   Align.cs         Förslag om att slå ihop (2↔1) eller dela (1↔2) rader efter referensens radindelning (dynamisk programmering på tider).

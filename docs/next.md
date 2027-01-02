@@ -40,6 +40,12 @@
     - I kön för en hel säsong (punkt 5) blir varningen ett "osäkert"-besked för avsnittet i stället för en ruta som stoppar kön.
     - Gränserna sätts mot testerna och testfilmen, så att varningen inte visas för vanliga filmer med förtexter eller eftertexter som saknar text.
 
+## Kvar efter textens utseende 2.4.48 (2027-01-02)
+- **Inte provat i riktiga spelare** (VLC, Kodi, Plex, TV), bara mot libass genom ffmpeg.
+- **Enstaka rader** går inte att flytta eller göra kursiva med en knapp. Man kan skriva `<i>` eller `{\an8}` i texten. Förslag: knapparna Kursiv och Överst i dialogen Ändra rad.
+- **Byta utseende på en säsong som redan är synkad** kräver Återställ… först, eller Synka igen på ett avsnitt i taget. Förslag: Synka igen för alla.
+- **Halvgenomskinlig ruta** finns inte: spelare ritar en ruta per rad, och de blir mörkare där de går omlott.
+
 ## Kvar efter ASS, SSA och VTT 2.4.27 (2026-11-17)
 - **Inte provat mot riktiga filer** från en undertextsajt, bara mot filer skrivna för testerna.
 - **Karaoke och skyltar:** en fansubb med många skyltar eller karaoke ger rader som ligger ovanpå varandra. De sparas som de är. Förslag: hoppa över rader vars stil heter t.ex. Sign eller Karaoke, eller fråga.

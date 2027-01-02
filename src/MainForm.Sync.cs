@@ -295,7 +295,7 @@ namespace TextSync
             {
                 // en text som skapades ur ljudet är ingen synk: beskedet säger vad den är och vad man gör med den
                 verdictLabel.Text = "Text skapad ur ljudet"; verdictLabel.ForeColor = Theme.Fg;
-                summaryLabel.Text = "Taligenkänningen kan höra fel, särskilt namn. Läs igenom, rätta med dubbelklick och spara med Spara SRT…." +
+                summaryLabel.Text = "Taligenkänningen kan höra fel, särskilt namn. Läs igenom, rätta med dubbelklick och spara med " + SaveName + "." +
                     (anyRed ? " Röda rader ligger där taldetekteringen inte hittade tal: kontrollera dem." : "");
                 more = "▶ spelar stället i filmen med texten ovanpå. F3 hoppar till nästa röda rad.";
             }

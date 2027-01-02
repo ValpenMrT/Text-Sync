@@ -18,7 +18,7 @@ namespace TextSync
     public partial class MainForm
     {
         // ------------------------------------------------------------ inläsning
-        // Undertexter läses in som SRT, ASS, SSA eller WebVTT (Srt.Parse känner igen formatet på innehållet). Det som sparas är alltid SRT.
+        // Undertexter läses in som SRT, ASS, SSA eller WebVTT (Srt.Parse känner igen formatet på innehållet). Det som sparas är SRT, eller ASS med ett eget utseende (SubStyle.cs).
         const string TargetHint = "Klicka här eller dra in undertexten (" + Srt.FormatList + ").";
         const string NoCues = "Hittade inga repliker – är det en undertext (" + Srt.FormatList + ")?";
         const string OrigLinkText = "Lägg till undertext på filmens originalspråk…";
@@ -34,10 +34,17 @@ namespace TextSync
         }
 
         // Besked i ruta 2 när filen inte är en SRT: det som sparas är en SRT, och då följer inte allt med. Tomt för SRT.
+        void ShowTargetInfo()
+        {
+            string other = OtherFormatNote(tgtLoadedPath);
+            tgtInfo.Text = tgtFacts + (other.Length == 0 ? "" : (tgtFacts.EndsWith(".") ? "  " : ".  ") + other);
+        }
+
         internal static string OtherFormatNote(string path)
         {
             string x;
             try { x = (Path.GetExtension(path) ?? "").ToLowerInvariant(); } catch { return ""; }
+            if (SubStyle.Own) return "Sparas som ASS med eget utseende.";
             if (x == ".ass" || x == ".ssa") return "Sparas som SRT: typsnitt, färger och placering följer inte med.";
             if (x == ".vtt") return "Sparas som SRT.";
             return "";
@@ -244,6 +251,7 @@ namespace TextSync
             // en riktig fil ersätter texten ur ljudet: språkkoden som den satte gäller inte den nya filen
             if (TargetFromAudio && langBeforeCreate != null) { langBox.Text = langBeforeCreate; langBeforeCreate = null; }
             ShowFile(tgtName, path); tgtLoadedPath = path; playMovie = null;
+            tgtStyle = null; ShowStyleLink();
             tgtCues = null; capsFixed = false; capsBefore = null; ClearResult();
             if (path.Length == 0) { tgtInfo.Text = ""; return; }
             try
@@ -256,9 +264,11 @@ namespace TextSync
                 string fixedInfo = Markup.Summary(fixedEnt, fixedTags, fixedGone);
                 if (fixedInfo.Length > 0) Log.Info(fixedInfo + " (" + path + ")");
                 tgtInfo.ForeColor = Muted;
-                string other = OtherFormatNote(path);
-                tgtInfo.Text = tgtCues.Count + " repliker, " + Duration(tgtCues) + (fixedInfo.Length > 0 ? ".  " + fixedInfo : "") + (other.Length > 0 ? (fixedInfo.Length > 0 ? "  " : ".  ") + other : "");
+                tgtFacts = tgtCues.Count + " repliker, " + Duration(tgtCues) + (fixedInfo.Length > 0 ? ".  " + fixedInfo : "");
+                ShowTargetInfo();
                 if (tgtCues.Count == 0) { tgtInfo.ForeColor = ErrColor; tgtInfo.Text = NoCues; tgtCues = null; }
+                tgtStyle = tgtCues == null ? null : StyleInfo.Read(Srt.ReadTextFile(path, (int)Srt.Encodings[encCombo.SelectedIndex][0]));
+                ShowStyleLink();
                 string guess = GuessLang(path);
                 if (guess != null) langBox.Text = guess;
             }

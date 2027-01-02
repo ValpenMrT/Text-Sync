@@ -98,7 +98,7 @@ namespace TextSync
         {
             if (!TargetFromAudio || !unsaved || result == null) return true;
             return ConfirmDialog.Ask(this, Caption,
-                "Texten som skapades ur filmens ljud är inte sparad. Den försvinner om du fortsätter.\n\nKlicka Avbryt och sedan Spara SRT… om du vill behålla den.",
+                "Texten som skapades ur filmens ljud är inte sparad. Den försvinner om du fortsätter.\n\nKlicka Avbryt och sedan " + SaveName + " om du vill behålla den.",
                 "Fortsätt utan att spara", "Avbryt");
         }
 
@@ -129,6 +129,9 @@ namespace TextSync
         List<Cue> refSrtCues;          // om referensen är en SRT
         string refSup;                 // om referensen är bildbaserad undertext i en egen fil (.sup eller .idx)
         bool refHasText = true;        // false = bara tiderna i bildtexten gick att läsa
+        LinkLabel styleLink;           // ruta 2: "Textens utseende: …"
+        string tgtFacts = "";          // beskedet i ruta 2 utan raden om vad filen sparas som
+        StyleInfo tgtStyle;            // utseendet i filen i ruta 2
         LinkLabel capsLink;            // ruta 2: "Rätta stora bokstäver…", och efter rättningen "Spara texten utan synk…"
         List<Cue> capsBefore;          // texten i ruta 2 före rättningen, för Ångra före synken
         bool capsFixed;                // texten i ruta 2 är rättad och kan sparas utan synk
@@ -298,6 +301,12 @@ namespace TextSync
             capsLink = new HandLink { AutoSize = true, Margin = new Padding(0, 6, 0, 0), Visible = false, LinkColor = Accent };
             capsLink.LinkClicked += async (s, e) => { if (busy) return; if (CapsPending()) await FixCaps(null); else if (capsFixed) SaveUnsynced(); };
             tinfo.Controls.Add(capsLink, 0, 1); tinfo.SetColumnSpan(capsLink, 2);
+            // vad filen har för utseende, och vägen till dialogen där man ändrar det
+            styleLink = new HandLink { AutoSize = true, Margin = new Padding(0, 6, 0, 0), LinkColor = Accent, UseMnemonic = false };
+            styleLink.LinkClicked += (s, e) => OpenStyle();
+            tips.SetToolTip(styleLink, "Visar vilket utseende texten i filen har. Här väljer du också typsnitt, storlek, färg och plats för texten du sparar.");
+            tinfo.Controls.Add(styleLink, 0, 2); tinfo.SetColumnSpan(styleLink, 2);
+            SubStyle.Load(); ShowStyleLink();
             var tgtCard = MakeCard("2.  Undertext att synka (" + Srt.FormatList + " som inte går i takt)", tgtName, tgtBtn, tgtInfo, tinfo, BrowseTarget, LoadTarget);
 
             // rutorna delar bredden lika och blir lika höga
@@ -839,7 +848,7 @@ namespace TextSync
             ctrls.Add(new Label { Text = "Språkkod:", AutoSize = true, Margin = new Padding(0, 0, 6, 0) });
             langBox = new TextBox { Text = "sv", Width = 50, Margin = new Padding(0, 0, 20, 0) };
             ctrls.Add(langBox);
-            saveBtn = MakeButton("S&para SRT…", true); saveBtn.Enabled = false; saveBtn.Width = 130; saveBtn.Height = 34; saveBtn.Margin = new Padding(0, 0, 6, 0);
+            saveBtn = MakeButton(SaveLabel, true); saveBtn.Enabled = false; saveBtn.Width = 130; saveBtn.Height = 34; saveBtn.Margin = new Padding(0, 0, 6, 0);
             saveBtn.Click += (s, e) => SaveSrt();
             ctrls.Add(saveBtn);
             muxBtn = MakeButton("Lägg in i &MKV…", false); muxBtn.Enabled = false; muxBtn.Width = 140; muxBtn.Height = 34;
@@ -936,7 +945,7 @@ namespace TextSync
                     Log.Info("SRT-filen sparas för: " + SettingsDialog.FormatNames[Srt.SaveFormat]);
                     UpdateOptInfo();
                     // en fil som redan är sparad ändras inte av inställningen
-                    if (synced != null && !busy) { SetStatus("Gäller nästa gång du sparar. Klicka Spara SRT… för att spara om filen.", false); openLink.Visible = false; }
+                    if (synced != null && !busy) { SetStatus("Gäller nästa gång du sparar. Klicka " + SaveName + " för att spara om filen.", false); openLink.Visible = false; }
                 }
                 if (d.ThemeIndex != themeIndex)
                 {
@@ -982,6 +991,37 @@ namespace TextSync
             }
         }
 
+        internal static string SaveName { get { return SaveLabel.Replace("&", ""); } }   // knappens namn i meddelanden
+        static string SaveLabel { get { return SubStyle.Own ? "S&para ASS…" : "S&para SRT…"; } }
+
+        void ShowStyleLink()
+        {
+            if (styleLink == null) return;
+            styleLink.Text = (tgtStyle == null ? "Textens utseende" : "Utseende i filen: " + tgtStyle.Short) + (SubStyle.Own ? ". Sparas med eget utseende…" : ". Ändra…");
+            if (tgtStyle == null && !SubStyle.Own) styleLink.Text = "Textens utseende…";
+        }
+
+        // Dialogen Textens utseende. Valet gäller allt som sparas sedan, också i MKV-filer och i Hel säsong.
+        void OpenStyle()
+        {
+            if (busy) return;
+            var cues = synced ?? tgtCues;
+            var show = cues == null ? null : cues.FirstOrDefault(c => c.Text.Contains("\n") && c.Text.Length > 30 && !PlayerForm.IsTop(c)) ?? cues.FirstOrDefault();
+            using (var d = new StyleDialog(SubStyle.Own, SubStyle.Current, tgtStyle, show == null ? null : show.Text))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                bool changed = d.Own != SubStyle.Own || (d.Own && !d.Style.Same(SubStyle.Current));
+                SubStyle.Store(d.Own, d.Style);
+                if (!changed) return;
+                saveBtn.Text = SaveLabel;
+                ShowStyleLink(); UpdateOptInfo();
+                if (player != null && !player.IsDisposed) player.SetStyle(SubStyle.Own ? SubStyle.Current : SubStyle.Recommended);
+                if (tgtCues != null && !TargetFromAudio) ShowTargetInfo();   // "Sparas som SRT…" stämmer kanske inte längre
+                SetStatus(SubStyle.Own ? "Texten sparas nu som ASS med ditt utseende." : "Texten sparas nu som SRT, och spelaren bestämmer utseendet.", true);
+                openLink.Visible = false;
+            }
+        }
+
         // Med inställningen "Godkänn förslag om radindelning automatiskt" räknas förslagen alltid, så rutan ovanför listan visar det och går inte att kryssa ur
         void ShowAutoAccept()
         {
@@ -1007,8 +1047,9 @@ namespace TextSync
             if (ClaudeCode.ForCaps || ClaudeCode.ForOcr)
                 parts.Add("Claude hjälper till med " + (ClaudeCode.ForCaps && ClaudeCode.ForOcr ? "stora bokstäver och läsfel i bildtext" : ClaudeCode.ForCaps ? "stora bokstäver" : "läsfel i bildtext"));
             if (useParakeet) parts.Add("text ur ljudet görs med Parakeet");
-            if (Srt.SaveFormat == Srt.FormatUtf8) parts.Add("SRT sparas som UTF-8 utan BOM");
-            if (Srt.SaveFormat == Srt.FormatLegacy) parts.Add("SRT sparas för mycket gamla spelare");
+            if (SubStyle.Own) parts.Add("texten sparas som ASS med eget utseende");
+            if (!SubStyle.Own && Srt.SaveFormat == Srt.FormatUtf8) parts.Add("SRT sparas som UTF-8 utan BOM");
+            if (!SubStyle.Own && Srt.SaveFormat == Srt.FormatLegacy) parts.Add("SRT sparas för mycket gamla spelare");
             optInfo.Text = parts.Count == 0 ? "" : "Inställningar: " + string.Join("  ·  ", parts);
             optInfo.Visible = parts.Count > 0;
         }
@@ -1496,7 +1537,7 @@ namespace TextSync
             syncBtn.Enabled = busy ? owner == syncBtn && !cancelling : haveRef && tgtCues != null && !TargetFromAudio;
             saveBtn.Enabled = !busy && synced != null;
             muxBtn.Enabled = busy ? owner == muxBtn && !cancelling : synced != null;
-            foreach (Control c in new Control[] { refBtn, tgtBtn, trackCombo, modeCombo, settingsBtn, seasonBtn, extraNum, langBox, encCombo, gpuCombo, audioCombo, origLink, createLink, capsLink })
+            foreach (Control c in new Control[] { refBtn, tgtBtn, trackCombo, modeCombo, settingsBtn, seasonBtn, extraNum, langBox, encCombo, gpuCombo, audioCombo, origLink, createLink, capsLink, styleLink })
                 if (c != null) c.Enabled = !busy;
             gpuCombo.Enabled = !busy && !gpuPending;
             UpdateCapsLink();
@@ -1570,7 +1611,7 @@ namespace TextSync
         bool ConfirmRestart(string okText)
         {
             return !unsaved || synced == null || ConfirmDialog.Ask(this, Caption,
-                "Den synkade undertexten är inte sparad. Programmet startas om, och då försvinner den.\n\nKlicka Avbryt och sedan Spara SRT… om du vill behålla den.", okText, "Avbryt");
+                "Den synkade undertexten är inte sparad. Programmet startas om, och då försvinner den.\n\nKlicka Avbryt och sedan " + SaveName + " om du vill behålla den.", okText, "Avbryt");
         }
 
         async System.Threading.Tasks.Task UpdateSelf(UpdateCheck.Release r)
@@ -1699,9 +1740,10 @@ namespace TextSync
             var a = MessageBox.Show(this,
                 "Så här gör du:\n" +
                 "1. Referens: välj filmen (MKV) – eller en undertext som redan går i takt. Klicka i rutan eller dra in filen.\n" +
-                "2. Välj undertexten som inte går i takt (" + Srt.FormatList + "). Det som sparas är alltid en SRT.\n" +
+                "2. Välj undertexten som inte går i takt (" + Srt.FormatList + "). Den sparas som SRT, eller som ASS om du väljer ett eget utseende.\n" +
                 "3. Klicka Synka. Medan programmet arbetar är samma knapp Avbryt. Beskedet ovanför listan säger om synken blev bra, och Detaljer bredvid visar förskjutningen, vad färgerna i listan betyder och hur du ändrar rader. Står det \"Kontrollera\" hoppar du mellan ställena med länkarna bredvid (märkta ⚠ i listan).\n" +
                 "4. Spara SRT: sparas som Filmnamn.sv.srt bredvid filmen, så hittar spelaren den. Text Sync skriver aldrig över en fil: finns den redan föreslås Filmnamn.synkad.sv.srt.\n\n" +
+                "Textens utseende (länken i ruta 2) visar vilket utseende texten i filen har. Där väljer du också eget typsnitt, storlek, färg och plats. Då sparas texten som ASS, som många TV-apparater inte visar. SRT rekommenderas därför.\n\n" +
                 "Klicka på ▶ på en rad (eller tryck P) för att spela stället i filmen med texten ovanpå. Under bilden hoppar du bakåt och framåt, byter mellan din text och originaltexten (tangenten T), väljer hur långt klippet är och ställer in ljudet. Längden och ljudet sparas till nästa gång. Esc stänger filmfönstret.\n\n" +
                 "Har filmen ingen engelsk text men du har en engelsk SRT som inte går i takt: klicka \"Lägg till undertext på filmens originalspråk\" " +
                 "(eller dra in filmen och båda SRT-filerna). Den engelska synkas då mot filmens ljud och kontrolleras med Whisper, och sedan synkas den svenska mot den. Det är oftast säkrare än att synka mot bara ljudet.\n\n" +

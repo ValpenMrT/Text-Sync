@@ -317,7 +317,7 @@ namespace TextSync
                 if (outPath == null || MainForm.SamePath(outPath, it.RefPath)) throw new InvalidDataException("Det går inte att avgöra var undertexten ska sparas.");
                 if (File.Exists(outPath)) throw new InvalidDataException("Filen " + Path.GetFileName(outPath) + " finns redan och skrivs inte över. Synka avsnittet igen.");
                 int cp, replaced;
-                byte[] bytes = Srt.Encode(Srt.ToSrt(Srt.WithMark(output)), Srt.SaveFormat, out cp, out replaced);
+                byte[] bytes = SubStyle.FileBytes(outPath, Srt.WithMark(output), out cp, out replaced);
                 res.Run = getRun();   // omgången skapas först när något ska sparas
                 res.Entry = SeasonUndo.Write(res.Run, outPath, bytes, it.Title);
                 bool good = q.Verdict == Verdict.Good && wrongEp == null && wrongLen == null && wrongOrig == null && !truncated && !split;
@@ -327,13 +327,15 @@ namespace TextSync
                 if (checkFailed) res.Text += ", utan Whisper-kontroll";
                 if (origFailed) res.Text += ", utan originaltexten";
                 detail.Add("Sparad: " + outPath);
+                // filen som var i vägen: det önskade namnet, eller samma namn i det andra formatet (.srt och .ass)
+                string old = File.Exists(wanted) ? wanted : Path.ChangeExtension(wanted, SubStyle.OtherExt(wanted));
                 if (!MainForm.SamePath(outPath, wanted))
                 {
-                    res.OldPath = wanted;
+                    res.OldPath = old;
                     res.Text += ", gamla filen kvar";   // syns på raden, inte bara i tipsrutan
                 }
                 if (!MainForm.SamePath(outPath, wanted))
-                    detail.Add(Path.GetFileName(wanted) + " fanns redan och skrevs inte över. Spelaren visar därför båda texterna: välj den med \"synkad\" i namnet, eller ta bort den gamla filen själv (knappen Visa gamla filen).");
+                    detail.Add(Path.GetFileName(old) + " fanns redan och skrevs inte över. Spelaren visar därför båda texterna: välj den med \"synkad\" i namnet, eller ta bort den gamla filen själv (knappen Visa gamla filen).");
                 if (unsure) detail.Add("Texten verkar inte passa " + (it.RefIsVideo ? "filmen" : "referensen") + ". Den kan höra till ett annat avsnitt eller en annan version. " +
                     "Den sparades ändå, eftersom Spara även osäkra avsnitt är ikryssad. Återställ avsnittet tar bort den.");
                 else if (!good)
@@ -350,14 +352,14 @@ namespace TextSync
                 {
                     res.MkvEntry = SeasonUndo.RegisterCreated(res.Run, mkvOut, it.Title);
                     res.MkvRun = res.Run;
-                    res.Text = res.Text.Replace("– sparad", "– SRT och MKV sparade");
+                    res.Text = res.Text.Replace("– sparad", SubStyle.Own ? "– ASS och MKV sparade" : "– SRT och MKV sparade");
                     detail.Add("MKV-kopia med undertexten inlagd: " + mkvOut);
                     Log.Info("Säsong " + it.Title + ": MKV skapad " + mkvOut);
                 }
                 else
                 {
                     if (res.State == EpisodeState.Good) res.State = EpisodeState.Check;
-                    res.Text = res.Text.Replace("– sparad", "– SRT sparad, ingen MKV");
+                    res.Text = res.Text.Replace("– sparad", SubStyle.Own ? "– ASS sparad, ingen MKV" : "– SRT sparad, ingen MKV");
                     detail.Add(err);
                     Log.Info("Säsong " + it.Title + ": ingen MKV: " + err);
                 }
@@ -386,7 +388,7 @@ namespace TextSync
             var cues = Markup.FixAll(Srt.Load(srtPath));
             if (cues.Count == 0) return "MKV-kopian skapades inte: undertexten " + Path.GetFileName(srtPath) + " innehåller inga repliker.";
             string outPath = MkvCopyPath(film);
-            string err = Mux(film, cues, lang, outPath, progress, ct);
+            string err = Mux(film, cues, lang, outPath, progress, ct, srtPath);
             if (err != null) { Log.Info("Säsong " + label + ": ingen MKV: " + err); return err; }
             run = getRun();
             entry = SeasonUndo.RegisterCreated(run, outPath, label);
@@ -396,7 +398,7 @@ namespace TextSync
 
         // Lägger in undertexten i en kopia av filmen med mkvmerge (MKVToolNix). Originalfilmen ändras aldrig, och en fil som redan finns skrivs aldrig över.
         // Returnerar null när kopian är skapad, annars en mening om varför den inte skapades. Avbrott kastar OperationCanceledException.
-        static string Mux(string film, List<Cue> cues, string lang, string outPath, Action<int, string> progress, CancellationToken ct)
+        static string Mux(string film, List<Cue> cues, string lang, string outPath, Action<int, string> progress, CancellationToken ct, string saved = null)
         {
             string exe = MainForm.FindMkvMergePublic();
             if (exe == null) return "MKV-kopian skapades inte: MKVToolNix är inte installerat.";
@@ -414,13 +416,14 @@ namespace TextSync
             catch { }   // t.ex. nätverkssökväg: hoppa över kontrollen
             List<MkvTrack> tracks = new List<MkvTrack>();
             if (MainForm.IsMkv(film)) using (var f = new MkvFile(film)) tracks = f.Tracks;
-            string tmp = Path.Combine(Path.GetTempPath(), "TextSync_" + Guid.NewGuid().ToString("N") + ".srt");
+            string tmp = Path.Combine(Path.GetTempPath(), "TextSync_" + Guid.NewGuid().ToString("N") + (saved == null ? SubStyle.Ext : SubStyle.IsAss(saved) ? ".ass" : ".srt"));
             string part = outPath + ".part";
             var log = new System.Text.StringBuilder();
             int code = -1;
             try
             {
-                Srt.Save(tmp, Srt.WithMark(cues));   // MKV kräver UTF-8, oavsett hur SRT-filen sparas
+                if (SubStyle.IsAss(saved)) File.Copy(saved, tmp);   // en redan sparad ASS-fil läggs in som den är, med utseendet den har
+                else SubStyle.SaveTemp(tmp, Srt.WithMark(cues));   // MKV kräver UTF-8, oavsett hur SRT-filen sparas
                 string args = MainForm.BuildMuxArgs(tracks, film, part, lang, tmp);
                 Log.Info("mkvmerge " + args);
                 var psi = new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };

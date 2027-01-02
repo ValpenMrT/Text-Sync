@@ -24,10 +24,18 @@ Den versionen hamnade i en dold mapp (`AppData\Local\Programs`). Programmet fung
 
 **Min undertext är en ASS-, SSA- eller VTT-fil. Går den att använda?**
 Ja. Dra in den som en SRT-fil, i ruta 1 eller 2 eller i Hel säsong. Programmet känner igen formatet på innehållet.
-- Det som sparas är alltid en SRT. Raden under filnamnet i ruta 2 säger det.
-- Ur en ASS- eller SSA-fil följer kursiv, fetstil och text överst i bilden med. Typsnitt, färger, exakt placering och ritade figurer följer inte med.
+- Det som sparas är en SRT, om du inte har valt ett eget utseende (se nästa fråga). Raden under filnamnet i ruta 2 säger det.
+- Ur en ASS- eller SSA-fil följer kursiv, fetstil och text överst i bilden med. Typsnitt, färger, exakt placering och ritade figurer följer inte med. Vill du behålla typsnittet, färgen och platsen klickar du på länken **Utseende i filen…** och sedan **Som i filen**. Det ger närmaste motsvarighet till den vanligaste stilen i filen.
 - Originalfilen ändras aldrig. Den ligger kvar bredvid den nya SRT-filen, så spelaren kan visa båda tills du tar bort den gamla.
 - Andra format, till exempel `.sub` och `.smi`, går inte att läsa in.
+
+**Kan jag ändra typsnitt, storlek, färg eller plats på texten?**
+Ja. Klicka på länken **Utseende i filen…** i ruta 2. Överst i fönstret står vilket utseende texten du synkar har, och bilden visar hur det du väljer ser ut.
+- **Spelaren bestämmer, sparas som SRT** rekommenderas och är förvalt. Det fungerar överallt. En SRT-fil har oftast inget eget typsnitt: det är spelaren som väljer, och där kan du ändra storlek och typsnitt för alla filmer på en gång.
+- **Eget utseende, sparas som ASS** låter dig välja typsnitt, storlek, fetstil, kursiv, färg, kant och plats. Filen heter då `Filmnamn.sv.ass`, eller `Filmnamn.synkad.sv.ass` om `Filmnamn.sv.srt` redan finns. Den fungerar i till exempel VLC, Kodi och mpv, men många TV-apparater visar inte utseendet, eller inte texten alls. Prova en fil på din TV först.
+- **Rekommenderat utseende** ställer tillbaka fälten för eget utseende: Arial, vit med svart kant, längst ner i mitten.
+- Valet sparas och gäller också filmfönstret, **Lägg in i MKV…** och **Hel säsong**. Filer som redan är sparade ändras inte.
+- Kursiva rader och rader som filen själv lägger överst i bilden behåller det. Utseendet gäller hela texten, inte enstaka rader.
 
 **Kan jag synka en hel säsong på en gång?**
 Ja. Klicka **Hel säsong…** längst upp till höger, eller dra in mappen med säsongen i Text Sync-fönstret. Det går också att dra in flera filmer och undertexter samtidigt.
